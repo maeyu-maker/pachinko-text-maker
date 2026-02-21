@@ -1,0 +1,424 @@
+<!DOCTYPE html>
+<html lang="ja">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>極・パチンコ文字メーカー v7.0 | モバイル完全対応</title>
+    <!-- Dependencies -->
+    <script src="https://unpkg.com/react@18/umd/react.production.min.js"></script>
+    <script src="https://unpkg.com/react-dom@18/umd/react-dom.production.min.js"></script>
+    <script src="https://unpkg.com/@babel/standalone/babel.min.js"></script>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script src="https://html2canvas.hertzen.com/dist/html2canvas.min.js"></script>
+    <!-- Fonts -->
+    <link
+        href="https://fonts.googleapis.com/css2?family=Noto+Sans+JP:wght@900&family=Yuji+Syuku&family=Reggae+One&family=Potta+One&family=Kaisei+Tokumin:wght@800&family=Zen+Kaku+Gothic+New:wght@900&family=Kiwi+Maru:wght@500&family=Stick&family=RocknRoll+One&family=Dela+Gothic+One&display=swap"
+        rel="stylesheet">
+    <style>
+        body {
+            font-family: 'Noto Sans JP', sans-serif;
+            background-color: #050505;
+            color: #fff;
+            margin: 0;
+            overflow-x: hidden;
+        }
+
+        .effect-premium {
+            background: linear-gradient(135deg, #fcf6ba 0%, #bf953f 25%, #fcf6ba 50%, #bf953f 75%, #aa771c 100%);
+            -webkit-background-clip: text;
+            -webkit-text-fill-color: transparent;
+            filter: drop-shadow(0 0 8px rgba(212, 175, 55, 0.6));
+        }
+
+        .premium-btn {
+            background: linear-gradient(to bottom, #d4af37, #aa771c);
+            color: #000 !important;
+            font-weight: 900;
+            transition: all 0.2s;
+            box-shadow: 0 4px 0 #8a6d1d;
+        }
+
+        .premium-btn:hover {
+            filter: brightness(1.2);
+            transform: translateY(-1px);
+        }
+
+        .premium-btn:active {
+            transform: translateY(3px);
+            box-shadow: 0 1px 0 #8a6d1d;
+        }
+
+        .control-label {
+            font-size: 11px;
+            font-weight: 900;
+            color: #aaa;
+            letter-spacing: 0.1em;
+            margin-bottom: 6px;
+            display: block;
+        }
+
+        .preview-area {
+            background-color: #000;
+            background-image:
+                linear-gradient(rgba(255, 255, 255, 0.03) 1px, transparent 1px),
+                linear-gradient(90deg, rgba(255, 255, 255, 0.03) 1px, transparent 1px);
+            background-size: 20px 20px;
+            /* 小さめにしてスマホ対応 */
+        }
+
+        @media (min-width: 768px) {
+            .preview-area {
+                background-size: 40px 40px;
+            }
+        }
+
+        input[type="range"] {
+            accent-color: #d4af37;
+            height: 6px;
+        }
+
+        /* スマホでタッチしやすいように少し太く */
+        .scroller::-webkit-scrollbar {
+            width: 4px;
+        }
+
+        .scroller::-webkit-scrollbar-thumb {
+            background: #444;
+            border-radius: 2px;
+        }
+
+        .preset-badge {
+            padding: 8px 4px;
+            border-radius: 6px;
+            cursor: pointer;
+            transition: all 0.2s;
+            border: 1px solid rgba(255, 255, 255, 0.1);
+            background: rgba(255, 255, 255, 0.03);
+            font-weight: 900;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            gap: 4px;
+        }
+
+        .preset-badge .preset-title {
+            font-size: 13px;
+            letter-spacing: 0.05em;
+            color: #fff;
+        }
+
+        @media (min-width: 768px) {
+            .preset-badge .preset-title {
+                font-size: 14px;
+            }
+        }
+
+        .preset-badge .preset-name {
+            font-size: 8px;
+            font-weight: normal;
+            color: #888;
+            letter-spacing: 0.1em;
+        }
+
+        .preset-badge:hover {
+            background: rgba(212, 175, 55, 0.15);
+            border-color: rgba(212, 175, 55, 0.5);
+        }
+
+        .preset-badge.active {
+            background: linear-gradient(to bottom, #d4af37, #aa771c);
+            border-color: #fcf6ba;
+            box-shadow: 0 0 15px rgba(212, 175, 55, 0.4);
+        }
+
+        .preset-badge.active .preset-title {
+            color: #000;
+        }
+
+        .preset-badge.active .preset-name {
+            color: rgba(0, 0, 0, 0.7);
+            font-weight: bold;
+        }
+
+        .cat-label {
+            font-size: 9px;
+            color: #d4af37;
+            border-bottom: 1px solid rgba(212, 175, 55, 0.3);
+            padding-bottom: 2px;
+            margin-bottom: 6px;
+            margin-top: 12px;
+        }
+
+        /* SVGの自動リサイズ用 */
+        svg.responsive-svg {
+            max-width: 100%;
+            height: auto;
+        }
+    </style>
+</head>
+
+<body>
+    <div id="root"></div>
+    <script type="text/babel">
+        const { useState, useRef, useEffect } = React;
+
+        const App = () => {
+            const [text, setText] = useState('神引き');
+            const [fontSize, setFontSize] = useState(160);
+            const [fontFamily, setFontFamily] = useState('Rampart One');
+            const [innerColor, setInnerColor] = useState('diamond');
+            const [w1, setW1] = useState(0.05);
+            const [c1, setC1] = useState('#ffffff');
+            const [w2, setW2] = useState(0.20);
+            const [c2, setC2] = useState('#332200');
+            const [w3, setW3] = useState(0.38);
+            const [c3, setC3] = useState('#ffd700');
+            const [glowColor, setGlowColor] = useState('#ffff00');
+            const [glowIntensity, setGlowIntensity] = useState(10);
+            const [activePreset, setActivePreset] = useState('神引き');
+
+            const previewRef = useRef(null);
+
+            const fonts = [
+                { name: 'Potta One', label: '豪快ポップ' },
+                { name: 'Kaisei Tokumin', label: '高級明朝' },
+                { name: 'Yuji Syuku', label: '本格筆文字' },
+                { name: 'Reggae One', label: '躍動デザイン' },
+                { name: 'Zen Kaku Gothic New', label: '極太ゴシック' },
+                { name: 'Stick', label: '鋭利・近未来' },
+                { name: 'Kiwi Maru', label: '太丸ゴシック' },
+                { name: 'Noto Sans JP', label: '標準・極太' },
+                { name: 'Dela Gothic One', label: '筆致ゴシック' },
+                { name: 'Rampart One', label: '立体縁取り' },
+                { name: 'RocknRoll One', label: 'ロック・躍動' }
+            ];
+
+            const presets = [
+                { id: '神引き', sub: 'ダイヤ金縁', cat: 'オリパ・スロット特化', config: { text: '神引き', inner: 'diamond', c1: '#ffffff', c2: '#332200', c3: '#ffd700', glow: '#ffff00', w1: 0.05, w2: 0.20, w3: 0.38, f: 'Rampart One' } },
+                { id: '爆アド', sub: '爆炎特化', cat: 'オリパ・スロット特化', config: { text: '爆アド', inner: 'flame', c1: '#ffff00', c2: '#000000', c3: '#ff0000', glow: '#ff0000', w1: 0.05, w2: 0.25, w3: 0.42, f: 'Potta One' } },
+                { id: 'ぶっ壊れ', sub: '異常ネオン', cat: 'オリパ・スロット特化', config: { text: 'ぶっ壊れ', inner: 'neon', c1: '#ffffff', c2: '#000000', c3: '#00ffff', glow: '#ff00ff', w1: 0.06, w2: 0.20, w3: 0.38, f: 'RocknRoll One' } },
+                { id: '一撃', sub: '必殺銀枠', cat: 'オリパ・スロット特化', config: { text: '一撃', inner: 'silver', c1: '#ffffff', c2: '#000000', c3: '#aa0000', glow: '#ff0000', w1: 0.03, w2: 0.20, w3: 0.35, f: 'Stick' } },
+                { id: '万枚', sub: '極太・黄', cat: 'オリパ・スロット特化', config: { text: '万枚', inner: 'gold', c1: '#ffffff', c2: '#000000', c3: '#ffcc00', glow: '#ffff00', w1: 0.04, w2: 0.25, w3: 0.45, f: 'Zen Kaku Gothic New' } },
+                { id: '超激熱', sub: 'ヒョウ極', cat: 'パチンコ王道', config: { text: '超激熱', inner: 'leopard', c1: '#ffffff', c2: '#000000', c3: '#dd0000', glow: '#ff5500', w1: 0.05, w2: 0.22, w3: 0.40, f: 'Dela Gothic One' } },
+                { id: 'プレミア', sub: '超・虹発光', cat: 'パチンコ王道', config: { text: 'プレミア', inner: 'rainbow', c1: '#ffffff', c2: '#000000', c3: '#ffffff', glow: '#ffffff', w1: 0.08, w2: 0.28, w3: 0.50, f: 'Kaisei Tokumin' } },
+                { id: '大当り', sub: '王道金', cat: 'パチンコ王道', config: { text: '大当り', inner: 'gold', c1: '#ffffff', c2: '#221100', c3: '#d4af37', glow: '#ffcc00', w1: 0.04, w2: 0.18, w3: 0.35, f: 'Potta One' } },
+                { id: '激熱', sub: '赤炎', cat: 'パチンコ王道', config: { text: '激熱', inner: 'flame', c1: '#ffffff', c2: '#000000', c3: '#cc0000', glow: '#ff3300', w1: 0.05, w2: 0.20, w3: 0.38, f: 'Kaisei Tokumin' } },
+                { id: '確定', sub: '虹・全回転', cat: 'パチンコ王道', config: { text: '確定', inner: 'rainbow', c1: '#ffffff', c2: '#000000', c3: '#ffffff', glow: '#ffffff', w1: 0.06, w2: 0.25, w3: 0.45, f: 'Reggae One' } },
+                { id: '決戦', sub: 'ゼブラ', cat: '特化・メーカー柄', config: { text: '決戦', inner: 'zebra', c1: '#ffffff', c2: '#000000', c3: '#333333', glow: '#ffffff', w1: 0.03, w2: 0.15, w3: 0.30, f: 'Noto Sans JP' } },
+                { id: 'CHANCE', sub: '緑点滅風', cat: '特化・メーカー柄', config: { text: 'CHANCE', inner: 'diamond', c1: '#ffffff', c2: '#002200', c3: '#00bb00', glow: '#00ff44', w1: 0.04, w2: 0.18, w3: 0.35, f: 'Zen Kaku Gothic New' } },
+                { id: '覚醒', sub: '紫魔王', cat: '特化・メーカー柄', config: { text: '覚醒', inner: 'neon', c1: '#00ff00', c2: '#000000', c3: '#440088', glow: '#ff00ff', w1: 0.06, w2: 0.25, w3: 0.40, f: 'Yuji Syuku' } }
+            ];
+
+            const applyPreset = (p) => {
+                setText(p.config.text);
+                setInnerColor(p.config.inner);
+                setC1(p.config.c1); setC2(p.config.c2); setC3(p.config.c3);
+                setW1(p.config.w1); setW2(p.config.w2); setW3(p.config.w3);
+                setGlowColor(p.config.glow);
+                setFontFamily(p.config.f);
+                setActivePreset(p.id);
+            };
+
+            const exportImage = async () => {
+                if (previewRef.current) {
+                    const canvas = await html2canvas(previewRef.current, { backgroundColor: null, scale: 3, useCORS: true });
+                    const link = document.createElement('a');
+                    link.download = `pachinko-megamix-${text}.png`;
+                    link.href = canvas.toDataURL('image/png');
+                    link.click();
+                }
+            };
+
+            const categories = [...new Set(presets.map(p => p.cat))];
+
+            return (
+                <div className="h-screen flex flex-col bg-[#080808]">
+                    {/* Header: レスポンシブで高さを調整、ボタンテキストをスマホでは非表示 */}
+                    <header className="px-4 md:px-6 py-3 md:py-4 border-b border-white/5 flex items-center justify-between bg-black/80 backdrop-blur-2xl z-20 flex-shrink-0">
+                        <div className="flex items-center gap-2 md:gap-6 flex-wrap">
+                            <h1 className="text-base md:text-xl font-black tracking-tighter effect-premium">KIWAMI v7.0 APP</h1>
+                            <span className="text-[9px] md:text-xs bg-red-600 text-white px-1 md:px-2 py-0.5 rounded font-black tracking-wider whitespace-nowrap">スマホ・Web対応</span>
+                        </div>
+                        <button onClick={exportImage} className="premium-btn px-4 md:px-8 py-2 md:py-2.5 rounded text-xs md:text-sm uppercase tracking-widest whitespace-nowrap ml-2">
+                            PNG出力
+                        </button>
+                    </header>
+
+                    {/* Main Content: スマホでは縦並び（flex-col）、PCでは横並び（md:flex-row） */}
+                    <div className="flex-1 flex flex-col md:flex-row overflow-hidden">
+
+                        {/* モバイル時：プレビューエリアを上部に固定配置 (flex-shrink-0) */}
+                        <div className="md:flex-1 preview-area flex items-center justify-center p-4 md:p-8 relative border-b md:border-b-0 border-white/10 z-10 flex-shrink-0 min-h-[30vh] md:min-h-0 bg-[#000]">
+                            <div className="absolute top-2 md:top-8 left-2 md:left-8 text-[9px] md:text-[11px] font-black text-white/10 tracking-[0.5em] md:tracking-[1em] select-none">ACTUAL RENDERING</div>
+                            <div ref={previewRef} className="relative select-none transition-all duration-300 w-full flex justify-center items-center" style={{ filter: 'drop-shadow(0 0 35px rgba(0,0,0,0.9))' }}>
+                                <KiwamiEngine
+                                    text={text} fontSize={fontSize} fontFamily={fontFamily}
+                                    c1={c1} c2={c2} c3={c3}
+                                    w1={w1} w2={w2} w3={w3}
+                                    inner={innerColor} glow={glowColor} glowInt={glowIntensity}
+                                />
+                            </div>
+                        </div>
+
+                        {/* モバイル時：操作パネルを下部にスクロール配置 / PC時：左側・幅固定 */}
+                        <div className="w-full md:w-[400px] border-l border-white/5 bg-[#0c0c0c] scroller overflow-y-auto p-4 md:p-6 space-y-6 flex-1 md:flex-none md:order-first">
+
+                            <section className="bg-black/40 border border-[#d4af37]/30 rounded-xl p-3 md:p-4 shadow-[0_0_15px_rgba(212,175,55,0.05)]">
+                                <label className="control-label flex justify-between items-center text-[#fcf6ba] mb-0">
+                                    <span>🔥 究極ド派手・完全テンプレート</span>
+                                </label>
+                                <p className="text-[9px] text-gray-500 mb-2">タップで文字・デザインが一瞬で完成</p>
+
+                                {categories.map(cat => (
+                                    <div key={cat}>
+                                        <div className="cat-label">{cat}</div>
+                                        <div className="grid grid-cols-2 gap-2">
+                                            {presets.filter(p => p.cat === cat).map(p => (
+                                                <button key={p.id} onClick={() => applyPreset(p)} className={`preset-badge ${activePreset === p.id ? 'active' : ''}`}>
+                                                    <span className="preset-title">{p.id}</span>
+                                                    <span className="preset-name">{p.sub}</span>
+                                                </button>
+                                            ))}
+                                        </div>
+                                    </div>
+                                ))}
+                            </section>
+
+                            <section className="space-y-4 pt-4 border-t border-white/5">
+                                <div className="space-y-1">
+                                    <label className="control-label">入力テキスト（テンプレ展開後に自由に変更可能）</label>
+                                    <input type="text" value={text} onChange={(e) => { setText(e.target.value); setActivePreset(''); }} className="w-full bg-white/5 border border-white/10 rounded p-3 text-xl md:text-2xl font-black outline-none focus:border-[#d4af37]" />
+                                </div>
+                                <div className="space-y-1">
+                                    <label className="control-label">厳選実用フォント</label>
+                                    <select value={fontFamily} onChange={(e) => setFontFamily(e.target.value)} className="w-full bg-black border border-white/10 rounded p-3 text-sm outline-none cursor-pointer">
+                                        {fonts.map(f => <option key={f.name} value={f.name}>{f.label}（{f.name}）</option>)}
+                                    </select>
+                                </div>
+                                <div className="space-y-1">
+                                    <label className="control-label flex justify-between">
+                                        <span>文字サイズ (PC描画用ベース)</span>
+                                        <span>{fontSize}px</span>
+                                    </label>
+                                    <input type="range" min="40" max="350" value={fontSize} onChange={(e) => setFontSize(parseInt(e.target.value))} className="w-full" />
+                                    <p className="text-[8px] text-gray-500 text-right">※スマホ画面では自動縮小して全景を表示します</p>
+                                </div>
+                            </section>
+
+                            <section className="space-y-4 pt-4 border-t border-white/5">
+                                <label className="control-label">演出テクスチャ（文字内部）</label>
+                                <div className="grid grid-cols-4 gap-2">
+                                    {['gold', 'silver', 'flame', 'rainbow', 'zebra', 'diamond', 'leopard', 'neon'].map(id => (
+                                        <button key={id} onClick={() => setInnerColor(id)} className={`py-2 rounded text-[9px] font-black border transition-all ${innerColor === id ? 'bg-[#d4af37] border-[#d4af37] text-black shadow-[0_0_10px_rgba(212,175,55,0.4)]' : 'bg-transparent border-white/10 opacity-50 hover:opacity-100 uppercase'}`}>
+                                            {id}
+                                        </button>
+                                    ))}
+                                </div>
+                            </section>
+
+                            <section className="space-y-5 pt-6 border-t border-white/5 pb-10">
+                                <h3 className="text-[11px] font-black text-[#d4af37] tracking-widest flex items-center gap-2">
+                                    <span className="w-1.5 h-1.5 bg-[#d4af37] rounded-full animate-pulse" />
+                                    縁取りレイヤー微調整
+                                </h3>
+                                <div className="space-y-5">
+                                    <div className="space-y-1">
+                                        <div className="flex justify-between items-end"><label className="control-label mb-0">1. 極細内枠（ハイライト）</label><input type="color" value={c1} onChange={(e) => setC1(e.target.value)} className="w-10 h-8 md:h-6 bg-transparent cursor-pointer border-0" /></div>
+                                        <input type="range" min="0" max="0.15" step="0.01" value={w1} onChange={(e) => setW1(parseFloat(e.target.value))} className="w-full" />
+                                    </div>
+                                    <div className="space-y-1">
+                                        <div className="flex justify-between items-end"><label className="control-label mb-0">2. 重厚中間枠（影・立体感）</label><input type="color" value={c2} onChange={(e) => setC2(e.target.value)} className="w-10 h-8 md:h-6 bg-transparent cursor-pointer border-0" /></div>
+                                        <input type="range" min="0.05" max="0.30" step="0.01" value={w2} onChange={(e) => setW2(parseFloat(e.target.value))} className="w-full" />
+                                    </div>
+                                    <div className="space-y-1">
+                                        <div className="flex justify-between items-end"><label className="control-label mb-0">3. 豪華外装枠（メイン色）</label><input type="color" value={c3} onChange={(e) => setC3(e.target.value)} className="w-10 h-8 md:h-6 bg-transparent cursor-pointer border-0" /></div>
+                                        <input type="range" min="0.10" max="0.65" step="0.01" value={w3} onChange={(e) => setW3(parseFloat(e.target.value))} className="w-full" />
+                                    </div>
+                                    <div className="space-y-1">
+                                        <div className="flex justify-between items-end"><label className="control-label mb-0">4. 背後オーラ（発光）</label><input type="color" value={glowColor} onChange={(e) => setGlowColor(e.target.value)} className="w-10 h-8 md:h-6 bg-transparent cursor-pointer border-0" /></div>
+                                        <input type="range" min="0" max="30" step="1" value={glowIntensity} onChange={(e) => setGlowIntensity(parseInt(e.target.value))} className="w-full" />
+                                    </div>
+                                </div>
+                            </section>
+                        </div>
+                    </div>
+                </div>
+            );
+        };
+
+        const KiwamiEngine = ({ text, fontSize, fontFamily, c1, c2, c3, w1, w2, w3, inner, glow, glowInt }) => {
+            const getFill = () => {
+                switch (inner) {
+                    case 'gold': return 'url(#kiwami-gold)';
+                    case 'silver': return 'url(#kiwami-silver)';
+                    case 'flame': return 'url(#kiwami-flame)';
+                    case 'rainbow': return 'url(#kiwami-rainbow)';
+                    case 'zebra': return 'url(#kiwami-zebra)';
+                    case 'diamond': return 'url(#kiwami-diamond)';
+                    case 'neon': return 'url(#kiwami-neon)';
+                    case 'leopard': return 'url(#kiwami-leopard)';
+                    default: return 'url(#kiwami-gold)';
+                }
+            };
+
+            const viewWidth = text.length * fontSize * 1.6;
+            const viewHeight = fontSize * 3.0;
+
+            return (
+                <svg className="responsive-svg" width={viewWidth} height={viewHeight} viewBox={`0 0 ${viewWidth} ${viewHeight}`} style={{ overflow: 'visible' }} xmlns="http://www.w3.org/2000/svg">
+                    <defs>
+                        <linearGradient id="kiwami-gold" x1="0%" y1="0%" x2="0%" y2="100%">
+                            <stop offset="0%" stopColor="#fcf6ba" /><stop offset="25%" stopColor="#bf953f" />
+                            <stop offset="50%" stopColor="#fef08a" /><stop offset="75%" stopColor="#bf953f" />
+                            <stop offset="100%" stopColor="#714e06" />
+                        </linearGradient>
+                        <linearGradient id="kiwami-silver" x1="0%" y1="0%" x2="0%" y2="100%">
+                            <stop offset="0%" stopColor="#fff" /><stop offset="40%" stopColor="#999" /><stop offset="100%" stopColor="#444" />
+                        </linearGradient>
+                        <linearGradient id="kiwami-flame" x1="0%" y1="0%" x2="0%" y2="100%">
+                            <stop offset="0%" stopColor="#ff0" /><stop offset="40%" stopColor="#f40" /><stop offset="100%" stopColor="#800" />
+                        </linearGradient>
+                        <linearGradient id="kiwami-rainbow" x1="0%" y1="50%" x2="100%" y2="50%">
+                            <stop offset="0%" stopColor="red" /><stop offset="16%" stopColor="yellow" /><stop offset="33%" stopColor="lime" /><stop offset="50%" stopColor="cyan" /><stop offset="66%" stopColor="blue" /><stop offset="83%" stopColor="magenta" /><stop offset="100%" stopColor="red" />
+                        </linearGradient>
+                        <linearGradient id="kiwami-neon" x1="0%" y1="0%" x2="100%" y2="100%"><stop offset="0%" stopColor="#0ff" /><stop offset="100%" stopColor="#f0f" /></linearGradient>
+                        <radialGradient id="kiwami-diamond" cx="50%" cy="50%" r="50%"><stop offset="0%" stopColor="#fff" /><stop offset="40%" stopColor="#ccfbff" /><stop offset="100%" stopColor="#30d5c8" /></radialGradient>
+                        <pattern id="kiwami-zebra" patternUnits="userSpaceOnUse" width="40" height="40" patternTransform="rotate(45)"><rect width="40" height="40" fill="white" /><rect width="20" height="40" fill="black" /></pattern>
+                        <pattern id="kiwami-leopard" patternUnits="userSpaceOnUse" width="60" height="60">
+                            <rect width="60" height="60" fill="#f4c542" />
+                            <circle cx="15" cy="15" r="9" fill="#331e0a" /><circle cx="15" cy="15" r="4" fill="#a0522d" />
+                            <circle cx="45" cy="40" r="10" fill="#331e0a" /><circle cx="45" cy="40" r="5" fill="#a0522d" />
+                        </pattern>
+                        <filter id="kiwami-glow" x="-100%" y="-100%" width="300%" height="300%">
+                            <feGaussianBlur stdDeviation={glowInt} result="blur" />
+                            <feColorMatrix in="blur" type="matrix" values={`0 0 0 0 ${parseInt(glow.slice(1, 3), 16) / 255} 0 0 0 0 ${parseInt(glow.slice(3, 5), 16) / 255} 0 0 0 0 ${parseInt(glow.slice(5, 7), 16) / 255} 0 0 0 1.2 0`} />
+                        </filter>
+                        <filter id="kiwami-shadow"><feDropShadow dx="0" dy={fontSize * 0.08} stdDeviation={fontSize * 0.05} floodOpacity="0.9" /></filter>
+                    </defs>
+
+                    {/* Layer 4: Glow Aura */}
+                    <text x="50%" y="50%" dominantBaseline="central" textAnchor="middle" fontSize={fontSize} fill={glow} filter="url(#kiwami-glow)" style={{ fontFamily: fontFamily, fontWeight: '900' }}>{text}</text>
+
+                    {/* Layer 3: Main Outer (Gorgeous) */}
+                    <text x="50%" y="50%" dominantBaseline="central" textAnchor="middle" fontSize={fontSize} stroke={c3} strokeWidth={fontSize * w3} strokeLinejoin="round" fill={c3} filter="url(#kiwami-shadow)" style={{ fontFamily: fontFamily, fontWeight: '900' }}>{text}</text>
+
+                    {/* Layer 2: Heavy Middle (Depth/Black) */}
+                    <text x="50%" y="50%" dominantBaseline="central" textAnchor="middle" fontSize={fontSize} stroke={c2} strokeWidth={fontSize * w2} strokeLinejoin="round" fill={c2} style={{ fontFamily: fontFamily, fontWeight: '900' }}>{text}</text>
+
+                    {/* Layer 1: Sharp Inner (Highlight) */}
+                    <text x="50%" y="50%" dominantBaseline="central" textAnchor="middle" fontSize={fontSize} stroke={c1} strokeWidth={fontSize * w1} strokeLinejoin="round" fill={c1} style={{ fontFamily: fontFamily, fontWeight: '900' }}>{text}</text>
+
+                    {/* Main Content */}
+                    <text x="50%" y="50%" dominantBaseline="central" textAnchor="middle" fontSize={fontSize} fill={getFill()} style={{ fontFamily: fontFamily, fontWeight: '900' }}>{text}</text>
+                </svg>
+            );
+        };
+
+        const root = ReactDOM.createRoot(document.getElementById('root'));
+        root.render(<App />);
+    </script>
+</body>
+
+</html>
