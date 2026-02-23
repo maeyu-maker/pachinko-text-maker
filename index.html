@@ -4,13 +4,18 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
-    <title>極・パチンコ文字メーカー v8.0 | バナーエディタ版</title>
+    <title>極・パチンコ文字メーカー v9.0 | カード透過＆エフェクト版</title>
     <!-- Dependencies -->
-    <script src="https://unpkg.com/react@18/umd/react.production.min.js"></script>
-    <script src="https://unpkg.com/react-dom@18/umd/react-dom.production.min.js"></script>
-    <script src="https://unpkg.com/@babel/standalone/babel.min.js"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/react/18.3.1/umd/react.production.min.js"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/react-dom/18.3.1/umd/react-dom.production.min.js"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/babel-standalone/7.23.10/babel.min.js"></script>
     <script src="https://cdn.tailwindcss.com"></script>
-    <script src="https://html2canvas.hertzen.com/dist/html2canvas.min.js"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/html2canvas/1.4.1/html2canvas.min.js"></script>
+    <script>
+        window.addEventListener('error', function (e) {
+            document.body.innerHTML += '<div style="position:fixed;top:0;left:0;background:white;color:red;padding:20px;z-index:9999;width:100%;"><b>Application Error:</b> ' + e.message + '</div>';
+        });
+    </script>
     <!-- Fonts -->
     <link
         href="https://fonts.googleapis.com/css2?family=Noto+Sans+JP:wght@900&family=Yuji+Syuku&family=Reggae+One&family=Potta+One&family=Kaisei+Tokumin:wght@800&family=Zen+Kaku+Gothic+New:wght@900&family=Kiwi+Maru:wght@500&family=Stick&family=RocknRoll+One&family=Dela+Gothic+One&display=swap"
@@ -37,6 +42,7 @@
             font-weight: 900;
             transition: all 0.2s;
             box-shadow: 0 4px 0 #8a6d1d;
+            cursor: pointer;
         }
 
         .premium-btn:hover {
@@ -66,14 +72,13 @@
             background-size: 20px 20px;
         }
 
-        /* キャンバス領域 (16:9比率を想定) */
         .canvas-bg {
             position: relative;
             width: 1280px;
             height: 720px;
-            background-color: #000;
+            background-color: transparent;
             overflow: hidden;
-            box-shadow: 0 0 40px rgba(0, 0, 0, 0.8);
+            border: 1px dashed rgba(255, 255, 255, 0.15);
             transform-origin: top left;
         }
 
@@ -86,6 +91,34 @@
 
         .draggable:active {
             cursor: grabbing;
+        }
+
+        .selected-item {
+            outline: 3px dashed #d4af37;
+            outline-offset: 4px;
+            z-index: 9999 !important;
+        }
+
+        /* 画像エフェクト (CSS DropShadows) */
+        .effect-none {
+            filter: none;
+        }
+
+        .effect-glow-gold {
+            filter: drop-shadow(0 0 15px #fcf6ba) drop-shadow(0 0 30px #d4af37) drop-shadow(0 0 45px #aa771c);
+        }
+
+        .effect-glow-red {
+            filter: drop-shadow(0 0 15px #ffaa00) drop-shadow(0 0 30px #ff0000) drop-shadow(0 0 50px #880000);
+        }
+
+        .effect-glow-purple {
+            filter: drop-shadow(0 0 15px #ff00ff) drop-shadow(0 0 30px #8800ff) drop-shadow(0 0 50px #4400aa);
+        }
+
+        .effect-stroke-white {
+            /* 擬似的な白縁取り */
+            filter: drop-shadow(2px 0 0 white) drop-shadow(-2px 0 0 white) drop-shadow(0 2px 0 white) drop-shadow(0 -2px 0 white) drop-shadow(0 0 10px rgba(255, 255, 255, 0.5));
         }
 
         input[type="range"] {
@@ -179,12 +212,6 @@
         .file-upload-btn input {
             display: none;
         }
-
-        /* 選択中アイテムのスタイル */
-        .selected-item {
-            outline: 2px dashed #d4af37;
-            outline-offset: 4px;
-        }
     </style>
 </head>
 
@@ -197,40 +224,44 @@
             // -- エディタ系 State --
             const [bgImage, setBgImage] = useState(null);
             const [scale, setScale] = useState(1);
-            const [elements, setElements] = useState([]); // 画像等のレイヤーリスト {id, type: 'image', src, x, y, width, height, zIndex}
-            const [selectedId, setSelectedId] = useState('text-layer'); // 'text-layer' or element.id
+            const [manualZoom, setManualZoom] = useState(1);
+            // elements: {id, type, src, originalSrc, x, y, width, height, zIndex, effectClass}
+            const [elements, setElements] = useState([]);
+            const [selectedId, setSelectedId] = useState('text-layer');
             const [dragInfo, setDragInfo] = useState(null);
+            const [isProcessingImg, setIsProcessingImg] = useState(false);
 
-            // -- パチンコ文字系 State (Layer: 'text-layer') --
+            // -- パチンコ文字系 State --
             const [text, setText] = useState('神引き');
-            const [textPos, setTextPos] = useState({ x: 640, y: 360 }); // Canvas中央(1280x720)
+            const [textPos, setTextPos] = useState({ x: 640, y: 360 });
             const [fontSize, setFontSize] = useState(160);
             const [fontFamily, setFontFamily] = useState('Rampart One');
             const [innerColor, setInnerColor] = useState('diamond');
-            const [w1, setW1] = useState(0.05);
-            const [c1, setC1] = useState('#ffffff');
-            const [w2, setW2] = useState(0.20);
-            const [c2, setC2] = useState('#332200');
-            const [w3, setW3] = useState(0.38);
-            const [c3, setC3] = useState('#ffd700');
+            const [w1, setW1] = useState(0.05); const [c1, setC1] = useState('#ffffff');
+            const [w2, setW2] = useState(0.20); const [c2, setC2] = useState('#332200');
+            const [w3, setW3] = useState(0.38); const [c3, setC3] = useState('#ffd700');
             const [glowColor, setGlowColor] = useState('#ffff00');
             const [glowIntensity, setGlowIntensity] = useState(10);
             const [activePreset, setActivePreset] = useState('神引き');
 
+            // -- UI開閉状態 (Accordion) --
+            const [openPanels, setOpenPanels] = useState({ template: true, manual: false });
+            const togglePanel = (key) => setOpenPanels(prev => ({ ...prev, [key]: !prev[key] }));
+
+            // -- 一括適用フラグ --
+            const [applyToAll, setApplyToAll] = useState(false);
+
             const workspaceRef = useRef(null);
             const canvasRef = useRef(null);
-            const fileInputBg = useRef(null);
-            const fileInputItem = useRef(null);
 
-            // リサイズ時にキャンバスを画面に収める
             useEffect(() => {
                 const handleResize = () => {
-                    if (workspaceRef.current && canvasRef.current) {
-                        const wsWidth = workspaceRef.current.clientWidth - 40; // padding分
+                    if (workspaceRef.current) {
+                        const wsWidth = workspaceRef.current.clientWidth - 40;
                         const wsHeight = workspaceRef.current.clientHeight - 40;
                         const scaleW = wsWidth / 1280;
                         const scaleH = wsHeight / 720;
-                        setScale(Math.min(scaleW, scaleH, 1)); // max 1 (100%)
+                        setScale(Math.min(scaleW, scaleH, 1));
                     }
                 };
                 window.addEventListener('resize', handleResize);
@@ -242,18 +273,9 @@
             const handleMouseDown = (e, id) => {
                 e.stopPropagation();
                 setSelectedId(id);
-                // Reactの合成イベントからネイティブの座標を取得するためにclientX/Yを使用し、Scaleを考慮
                 const startX = e.clientX || (e.touches && e.touches[0].clientX);
                 const startY = e.clientY || (e.touches && e.touches[0].clientY);
-
-                let initialPos = { x: 0, y: 0 };
-                if (id === 'text-layer') {
-                    initialPos = textPos;
-                } else {
-                    const el = elements.find(el => el.id === id);
-                    if (el) initialPos = { x: el.x, y: el.y };
-                }
-
+                let initialPos = id === 'text-layer' ? textPos : (elements.find(el => el.id === id) || { x: 0, y: 0 });
                 setDragInfo({ id, startX, startY, initialX: initialPos.x, initialY: initialPos.y });
             };
 
@@ -261,11 +283,8 @@
                 if (!dragInfo) return;
                 const clientX = e.clientX || (e.touches && e.touches[0].clientX);
                 const clientY = e.clientY || (e.touches && e.touches[0].clientY);
-
-                // CanvasのScaleを考慮して移動量を計算
                 const dx = (clientX - dragInfo.startX) / scale;
                 const dy = (clientY - dragInfo.startY) / scale;
-
                 const newX = dragInfo.initialX + dx;
                 const newY = dragInfo.initialY + dy;
 
@@ -275,14 +294,95 @@
                     setElements(elements.map(el => el.id === dragInfo.id ? { ...el, x: newX, y: newY } : el));
                 }
             };
-
             const handleMouseUp = () => setDragInfo(null);
 
-            // -- ファイル読み込み --
+            // -- 画像透過処理 (Canvasクロマキー) --
+            const removeBackground = (id, targetColor, tolerance = 50) => {
+                const el = elements.find(e => e.id === id);
+                if (!el) return;
+                setIsProcessingImg(true);
+
+                const img = new Image();
+                img.crossOrigin = "Anonymous";
+                img.onload = () => {
+                    const cvs = document.createElement('canvas');
+                    cvs.width = img.width; cvs.height = img.height;
+                    const ctx = cvs.getContext('2d');
+                    ctx.drawImage(img, 0, 0);
+
+                    try {
+                        const imgData = ctx.getImageData(0, 0, cvs.width, cvs.height);
+                        const data = imgData.data;
+
+                        const isTarget = (r, g, b) => {
+                            if (targetColor === 'black') return r < tolerance && g < tolerance && b < tolerance;
+                            if (targetColor === 'white') return r > (255 - tolerance) && g > (255 - tolerance) && b > (255 - tolerance);
+                            return false;
+                        };
+
+                        for (let i = 0; i < data.length; i += 4) {
+                            if (isTarget(data[i], data[i + 1], data[i + 2])) {
+                                data[i + 3] = 0; // Alpha to 0 (Transparent)
+                            }
+                        }
+                        ctx.putImageData(imgData, 0, 0);
+
+                        const newSrc = cvs.toDataURL('image/png');
+                        setElements(elements.map(e => e.id === id ? { ...e, src: newSrc } : e));
+                    } catch (err) {
+                        alert("画像の解析に失敗しました。CORS制限か、画像が破損している可能性があります。");
+                    }
+                    setIsProcessingImg(false);
+                };
+                img.src = el.originalSrc || el.src; // 常にオリジナルから抽出を試みる
+            };
+
+            const resetImage = (id) => {
+                setElements(elements.map(e => e.id === id ? { ...e, src: e.originalSrc } : e));
+            };
+
+            const changeEffect = (id, effectClass) => {
+                if (applyToAll) {
+                    setElements(elements.map(e => e.type === 'image' ? { ...e, effectClass } : e));
+                } else {
+                    setElements(elements.map(e => e.id === id ? { ...e, effectClass } : e));
+                }
+            };
+            const changeEffectSize = (id, effectSize) => {
+                if (applyToAll) {
+                    setElements(elements.map(e => e.type === 'image' ? { ...e, effectSize } : e));
+                } else {
+                    setElements(elements.map(e => e.id === id ? { ...e, effectSize } : e));
+                }
+            };
+            const togglePSA = (id) => {
+                if (applyToAll) {
+                    const targetState = !elements.find(e => e.id === id)?.isPSA;
+                    setElements(elements.map(e => e.type === 'image' ? { ...e, isPSA: targetState } : e));
+                } else {
+                    setElements(elements.map(e => e.id === id ? { ...e, isPSA: !e.isPSA } : e));
+                }
+            };
+
+            const getEffectFilter = (type, size = 15) => {
+                switch (type) {
+                    case 'effect-stroke-white': return `drop-shadow(${size / 5}px 0 0 white) drop-shadow(-${size / 5}px 0 0 white) drop-shadow(0 ${size / 5}px 0 white) drop-shadow(0 -${size / 5}px 0 white) drop-shadow(0 0 10px rgba(255,255,255,0.5))`;
+                    case 'effect-stroke-black': return `drop-shadow(${size / 5}px 0 0 black) drop-shadow(-${size / 5}px 0 0 black) drop-shadow(0 ${size / 5}px 0 black) drop-shadow(0 -${size / 5}px 0 black) drop-shadow(0 0 10px rgba(0,0,0,0.5))`;
+                    case 'effect-stroke-gold': return `drop-shadow(${size / 5}px 0 0 #d4af37) drop-shadow(-${size / 5}px 0 0 #d4af37) drop-shadow(0 ${size / 5}px 0 #d4af37) drop-shadow(0 -${size / 5}px 0 #d4af37) drop-shadow(0 0 15px #fcf6ba)`;
+                    case 'effect-glow-gold': return `drop-shadow(0 0 ${size}px #fcf6ba) drop-shadow(0 0 ${size * 2}px #d4af37) drop-shadow(0 0 ${size * 3}px #aa771c)`;
+                    case 'effect-glow-purple': return `drop-shadow(0 0 ${size}px #ff00ff) drop-shadow(0 0 ${size * 2}px #8800ff) drop-shadow(0 0 ${size * 3.5}px #4400aa)`;
+                    case 'effect-glow-red': return `drop-shadow(0 0 ${size}px #ffaaaa) drop-shadow(0 0 ${size * 2}px #ff0000) drop-shadow(0 0 ${size * 3.5}px #aa0000)`;
+                    case 'effect-glow-blue': return `drop-shadow(0 0 ${size}px #aaffff) drop-shadow(0 0 ${size * 2}px #00aaff) drop-shadow(0 0 ${size * 3.5}px #0000aa)`;
+                    case 'effect-glow-white': return `drop-shadow(0 0 ${size}px #ffffff) drop-shadow(0 0 ${size * 2}px #ffffff) drop-shadow(0 0 ${size * 3.5}px #ffffff)`;
+                    default: return 'none';
+                }
+            };
+
+            // -- ファイル読み込み系 --
             const bgUpload = (e) => {
                 const file = e.target.files[0];
                 if (file) setBgImage(URL.createObjectURL(file));
-                e.target.value = ''; // reset
+                e.target.value = '';
             };
 
             const itemUpload = (e) => {
@@ -293,14 +393,14 @@
                         const url = URL.createObjectURL(file);
                         const img = new Image();
                         img.onload = () => {
-                            // 画面に収まるように初期サイズを調整
-                            let width = img.width;
-                            let height = img.height;
+                            let width = img.width; let height = img.height;
                             if (width > 600) { height = height * (600 / width); width = 600; }
                             resolve({
-                                id: `img-${Date.now()}-${i}`, type: 'image', src: url,
-                                x: 1280 / 2 - width / 2, y: 720 / 2 - height / 2, // 中央配置
-                                width, height, zIndex: elements.length + i + 1
+                                id: `img-${Date.now()}-${i}`, type: 'image',
+                                src: url, originalSrc: url,
+                                x: 1280 / 2 - width / 2, y: 720 / 2 - height / 2,
+                                width, height, zIndex: elements.length + i + 1,
+                                effectClass: 'effect-none', effectSize: 15, isPSA: false
                             });
                         };
                         img.src = url;
@@ -311,68 +411,200 @@
                     setElements([...elements, ...results]);
                     setSelectedId(results[results.length - 1].id);
                 });
-                e.target.value = ''; // reset
+                e.target.value = '';
             };
 
-            // 要素サイズの変更
-            const handleItemSizeChange = (id, ratio) => {
-                setElements(elements.map(el => el.id === id ? { ...el, width: el.width * ratio, height: el.height * ratio } : el));
-            };
-
-            // 要素の削除
-            const deleteElement = (id) => {
-                setElements(elements.filter(el => el.id !== id));
-                if (selectedId === id) setSelectedId('text-layer');
-            };
-
-            // 画像のZ順序を前にする
+            // -- その他操作 --
+            const handleItemSizeChange = (id, ratio) => setElements(elements.map(el => el.id === id ? { ...el, width: el.width * ratio, height: el.height * ratio } : el));
+            const deleteElement = (id) => { setElements(elements.filter(el => el.id !== id)); if (selectedId === id) setSelectedId('text-layer'); };
             const bringForward = (id) => {
                 const target = elements.find(el => el.id === id);
                 if (!target) return;
                 const others = elements.filter(el => el.id !== id);
-                setElements([...others, { ...target, zIndex: Math.max(...elements.map(e => e.zIndex), 0) + 1 }]);
-            };
-
-            // -- プリセット・デザイン --
-            const fonts = [
-                { name: 'Potta One', label: '豪快ポップ' }, { name: 'Kaisei Tokumin', label: '高級明朝' }, { name: 'Yuji Syuku', label: '本格筆文字' },
-                { name: 'Reggae One', label: '躍動デザイン' }, { name: 'Zen Kaku Gothic New', label: '極太ゴシック' }, { name: 'Stick', label: '鋭利・近未来' },
-                { name: 'Kiwi Maru', label: '太丸ゴシック' }, { name: 'Noto Sans JP', label: '標準・極太' }, { name: 'Dela Gothic One', label: '筆致ゴシック' },
-                { name: 'Rampart One', label: '立体縁取り' }, { name: 'RocknRoll One', label: 'ロック・躍動' }
-            ];
-
-            const presets = [
-                { id: '神引き', sub: 'ダイヤ金縁', cat: 'オリパ・スロット特化', config: { text: '神引き', inner: 'diamond', c1: '#ffffff', c2: '#332200', c3: '#ffd700', glow: '#ffff00', w1: 0.05, w2: 0.20, w3: 0.38, f: 'Rampart One' } },
-                { id: '爆アド', sub: '爆炎特化', cat: 'オリパ・スロット特化', config: { text: '爆アド', inner: 'flame', c1: '#ffff00', c2: '#000000', c3: '#ff0000', glow: '#ff0000', w1: 0.05, w2: 0.25, w3: 0.42, f: 'Potta One' } },
-                { id: 'ぶっ壊れ', sub: '異常ネオン', cat: 'オリパ・スロット特化', config: { text: 'ぶっ壊れ', inner: 'neon', c1: '#ffffff', c2: '#000000', c3: '#00ffff', glow: '#ff00ff', w1: 0.06, w2: 0.20, w3: 0.38, f: 'RocknRoll One' } },
-                { id: '一撃', sub: '必殺銀枠', cat: 'オリパ・スロット特化', config: { text: '一撃', inner: 'silver', c1: '#ffffff', c2: '#000000', c3: '#aa0000', glow: '#ff0000', w1: 0.03, w2: 0.20, w3: 0.35, f: 'Stick' } },
-                { id: '万枚', sub: '極太・黄', cat: 'オリパ・スロット特化', config: { text: '万枚', inner: 'gold', c1: '#ffffff', c2: '#000000', c3: '#ffcc00', glow: '#ffff00', w1: 0.04, w2: 0.25, w3: 0.45, f: 'Zen Kaku Gothic New' } },
-                { id: '超激熱', sub: 'ヒョウ極', cat: 'パチンコ王道', config: { text: '超激熱', inner: 'leopard', c1: '#ffffff', c2: '#000000', c3: '#dd0000', glow: '#ff5500', w1: 0.05, w2: 0.22, w3: 0.40, f: 'Dela Gothic One' } },
-                { id: 'プレミア', sub: '超・虹発光', cat: 'パチンコ王道', config: { text: 'プレミア', inner: 'rainbow', c1: '#ffffff', c2: '#000000', c3: '#ffffff', glow: '#ffffff', w1: 0.08, w2: 0.28, w3: 0.50, f: 'Kaisei Tokumin' } },
-                { id: '大当り', sub: '王道金', cat: 'パチンコ王道', config: { text: '大当り', inner: 'gold', c1: '#ffffff', c2: '#221100', c3: '#d4af37', glow: '#ffcc00', w1: 0.04, w2: 0.18, w3: 0.35, f: 'Potta One' } },
-                { id: '激熱', sub: '赤炎', cat: 'パチンコ王道', config: { text: '激熱', inner: 'flame', c1: '#ffffff', c2: '#000000', c3: '#cc0000', glow: '#ff3300', w1: 0.05, w2: 0.20, w3: 0.38, f: 'Kaisei Tokumin' } }
-            ];
-
-            const applyPreset = (p) => {
-                setText(p.config.text); setInnerColor(p.config.inner);
-                setC1(p.config.c1); setC2(p.config.c2); setC3(p.config.c3);
-                setW1(p.config.w1); setW2(p.config.w2); setW3(p.config.w3);
-                setGlowColor(p.config.glow); setFontFamily(p.config.f);
-                setActivePreset(p.id); setSelectedId('text-layer');
+                setElements([...others, { ...target, zIndex: Math.max(1, ...elements.map(e => e.zIndex)) + 1 }]);
             };
 
             const exportImage = async () => {
                 if (canvasRef.current) {
-                    setSelectedId(''); // export中は選択枠を消すため一時クリア
+                    setSelectedId('');
+                    const originalTransform = canvasRef.current.style.transform;
+                    canvasRef.current.style.transform = 'scale(1)';
+
                     setTimeout(async () => {
-                        const canvas = await html2canvas(canvasRef.current, { backgroundColor: '#000', scale: 1.5, useCORS: true });
-                        const link = document.createElement('a');
-                        link.download = `oripa-banner-${Date.now()}.png`;
-                        link.href = canvas.toDataURL('image/png');
-                        link.click();
-                        setSelectedId('text-layer'); // 戻す
+                        try {
+                            const canvas = await html2canvas(canvasRef.current, { backgroundColor: null, scale: 2.5, useCORS: true });
+                            const link = document.createElement('a');
+                            link.download = `kiwami-banner-${Date.now()}.png`;
+                            link.href = canvas.toDataURL('image/png');
+                            link.click();
+                        } catch (err) {
+                            alert("書き出しに失敗しました");
+                        } finally {
+                            canvasRef.current.style.transform = originalTransform;
+                            setSelectedId('text-layer');
+                        }
                     }, 100);
                 }
+            };
+
+            const copyImageToClipboard = async () => {
+                if (canvasRef.current) {
+                    setSelectedId('');
+                    const originalTransform = canvasRef.current.style.transform;
+                    canvasRef.current.style.transform = 'scale(1)';
+
+                    setTimeout(async () => {
+                        try {
+                            const canvas = await html2canvas(canvasRef.current, { backgroundColor: null, scale: 2.5, useCORS: true });
+                            canvas.toBlob(async (blob) => {
+                                if (!blob) return alert("画像データの生成に失敗しました。");
+                                try {
+                                    await navigator.clipboard.write([
+                                        new ClipboardItem({ 'image/png': blob })
+                                    ]);
+                                    alert("画像をクリップボードにコピーしました！そのままSNS等に貼り付けられます。");
+                                } catch (err) {
+                                    console.error(err);
+                                    alert("クリップボードへのコピーに失敗しました。ブラウザが対応していないか、権限がありません。");
+                                }
+                            }, 'image/png');
+                        } catch (err) {
+                            alert("生成に失敗しました");
+                        } finally {
+                            canvasRef.current.style.transform = originalTransform;
+                            setSelectedId('text-layer');
+                        }
+                    }, 100);
+                }
+            };
+
+            const exportSingleItem = async (id) => {
+                const targetNode = document.getElementById(`node-${id}`);
+                if (!targetNode) return;
+
+                // 元のスタイルをシミュレートしつつ、エフェクト(filter)が切れないようにラッパーを作る
+                const wrapper = document.createElement('div');
+                wrapper.style.padding = '100px'; // エフェクト用の十分な余白
+                wrapper.style.display = 'inline-block';
+                wrapper.style.position = 'absolute';
+                wrapper.style.top = '-9999px'; // 画面外に配置
+
+                // 対象ノードのクローンを作成
+                const clone = targetNode.cloneNode(true);
+                // 選択状態の枠線を消す
+                clone.style.border = 'none';
+                clone.style.outline = 'none';
+                clone.classList.remove('selected-item');
+                // 元のtransform(移動)をリセットしつつ、filter等は維持
+                clone.style.left = '0';
+                clone.style.top = '0';
+                clone.style.position = 'relative';
+
+                wrapper.appendChild(clone);
+                document.body.appendChild(wrapper);
+
+                try {
+                    const canvas = await html2canvas(wrapper, {
+                        backgroundColor: null,
+                        scale: 3, // 高画質化
+                        useCORS: true,
+                        logging: false
+                    });
+
+                    // 余白をトリミングする処理（必要に応じて将来追加可能だが、透過PNGなら余白は気にならない）
+
+                    const link = document.createElement('a');
+                    link.download = `kiwami-card-${Date.now()}.png`;
+                    link.href = canvas.toDataURL('image/png');
+                    link.click();
+                } catch (err) {
+                    alert("個別保存に失敗しました。");
+                } finally {
+                    document.body.removeChild(wrapper);
+                }
+            };
+
+            const exportAllItems = async () => {
+                const imageElements = elements.filter(el => el.type === 'image');
+                if (imageElements.length === 0) return alert("保存する画像がありません。");
+
+                setSelectedId(''); // 選択状態を解除
+
+                for (let i = 0; i < imageElements.length; i++) {
+                    const el = imageElements[i];
+                    const targetNode = document.getElementById(`node-${el.id}`);
+                    if (!targetNode) continue;
+
+                    const wrapper = document.createElement('div');
+                    wrapper.style.padding = '100px';
+                    wrapper.style.display = 'inline-block';
+                    wrapper.style.position = 'absolute';
+                    wrapper.style.top = '-9999px';
+
+                    const clone = targetNode.cloneNode(true);
+                    clone.style.border = 'none';
+                    clone.style.outline = 'none';
+                    clone.classList.remove('selected-item');
+                    clone.style.left = '0';
+                    clone.style.top = '0';
+                    clone.style.position = 'relative';
+
+                    wrapper.appendChild(clone);
+                    document.body.appendChild(wrapper);
+
+                    try {
+                        const canvas = await html2canvas(wrapper, {
+                            backgroundColor: null,
+                            scale: 3,
+                            useCORS: true,
+                            logging: false
+                        });
+
+                        const link = document.createElement('a');
+                        link.download = `kiwami-card-${Date.now()}-${i}.png`;
+                        link.href = canvas.toDataURL('image/png');
+                        link.click();
+
+                        // Wait a bit to avoid browser download blocking
+                        await new Promise(resolve => setTimeout(resolve, 500));
+                    } catch (err) {
+                        console.error("一括保存中にエラー:", err);
+                    } finally {
+                        document.body.removeChild(wrapper);
+                    }
+                }
+            };
+
+            // プリセット
+            const presets = [
+                // オリパ・スロット特化
+                { id: '神引き', sub: 'ダイヤ金縁', cat: 'オリパ・スロット特化', config: { inner: 'diamond', c1: '#ffffff', c2: '#332200', c3: '#ffd700', glow: '#ffff00', w1: 0.05, w2: 0.20, w3: 0.38, f: 'Rampart One' } },
+                { id: '爆アド', sub: '爆炎特化', cat: 'オリパ・スロット特化', config: { inner: 'flame', c1: '#ffff00', c2: '#000000', c3: '#ff0000', glow: '#ff0000', w1: 0.05, w2: 0.25, w3: 0.42, f: 'Potta One' } },
+                { id: 'ぶっ壊れ', sub: '異常ネオン', cat: 'オリパ・スロット特化', config: { inner: 'neon', c1: '#ffffff', c2: '#000000', c3: '#00ffff', glow: '#ff00ff', w1: 0.06, w2: 0.20, w3: 0.38, f: 'RocknRoll One' } },
+                { id: '一撃', sub: '必殺銀枠', cat: 'オリパ・スロット特化', config: { inner: 'silver', c1: '#ffffff', c2: '#000000', c3: '#aa0000', glow: '#ff0000', w1: 0.03, w2: 0.20, w3: 0.35, f: 'Stick' } },
+                { id: '万枚', sub: '極太・黄', cat: 'オリパ・スロット特化', config: { inner: 'gold', c1: '#ffffff', c2: '#000000', c3: '#ffcc00', glow: '#ffff00', w1: 0.04, w2: 0.25, w3: 0.45, f: 'Zen Kaku Gothic New' } },
+                // パチンコ王道
+                { id: '超激熱', sub: 'ヒョウ極', cat: 'パチンコ王道', config: { inner: 'leopard', c1: '#ffffff', c2: '#000000', c3: '#dd0000', glow: '#ff5500', w1: 0.05, w2: 0.22, w3: 0.40, f: 'Dela Gothic One' } },
+                { id: 'プレミア', sub: '超・虹発光', cat: 'パチンコ王道', config: { inner: 'rainbow', c1: '#ffffff', c2: '#000000', c3: '#ffffff', glow: '#ffffff', w1: 0.08, w2: 0.28, w3: 0.50, f: 'Kaisei Tokumin' } },
+                { id: '大当り', sub: '王道金', cat: 'パチンコ王道', config: { inner: 'gold', c1: '#ffffff', c2: '#221100', c3: '#d4af37', glow: '#ffcc00', w1: 0.04, w2: 0.18, w3: 0.35, f: 'Potta One' } },
+                { id: '激熱', sub: '赤炎', cat: 'パチンコ王道', config: { inner: 'flame', c1: '#ffffff', c2: '#000000', c3: '#cc0000', glow: '#ff3300', w1: 0.05, w2: 0.20, w3: 0.38, f: 'Kaisei Tokumin' } },
+                { id: '確定', sub: '虹・全回転', cat: 'パチンコ王道', config: { inner: 'rainbow', c1: '#ffffff', c2: '#000000', c3: '#ffffff', glow: '#ffffff', w1: 0.06, w2: 0.25, w3: 0.45, f: 'Reggae One' } },
+                // 属性・魔法特化
+                { id: '灼熱', sub: '炎属性', cat: '属性・魔法特化', config: { inner: 'illus-fire', c1: '#ffff00', c2: '#000000', c3: '#ff0000', glow: '#ff5500', w1: 0.04, w2: 0.18, w3: 0.40, f: 'Potta One' } },
+                { id: '氷結', sub: '氷属性', cat: '属性・魔法特化', config: { inner: 'illus-ice', c1: '#ffffff', c2: '#002244', c3: '#00ccff', glow: '#00ffff', w1: 0.04, w2: 0.18, w3: 0.38, f: 'Zen Kaku Gothic New' } },
+                { id: '紫電', sub: '雷属性', cat: '属性・魔法特化', config: { inner: 'illus-lightning', c1: '#ffffff', c2: '#000000', c3: '#ffee00', glow: '#cc00ff', w1: 0.04, w2: 0.18, w3: 0.40, f: 'Stick' } },
+                // 特化・メーカー柄
+                { id: '決戦', sub: 'ゼブラ', cat: '特化・メーカー柄', config: { inner: 'zebra', c1: '#ffffff', c2: '#000000', c3: '#333333', glow: '#ffffff', w1: 0.03, w2: 0.15, w3: 0.30, f: 'Noto Sans JP' } },
+                { id: 'CHANCE', sub: '緑点滅風', cat: '特化・メーカー柄', config: { inner: 'diamond', c1: '#ffffff', c2: '#002200', c3: '#00bb00', glow: '#00ff44', w1: 0.04, w2: 0.18, w3: 0.35, f: 'Zen Kaku Gothic New' } },
+                { id: '覚醒', sub: '紫魔王', cat: '特化・メーカー柄', config: { inner: 'neon', c1: '#00ff00', c2: '#000000', c3: '#440088', glow: '#ff00ff', w1: 0.06, w2: 0.25, w3: 0.40, f: 'Yuji Syuku' } }
+            ];
+
+            const applyPreset = (p) => {
+                setInnerColor(p.config.inner);
+                setC1(p.config.c1); setC2(p.config.c2); setC3(p.config.c3);
+                setW1(p.config.w1); setW2(p.config.w2); setW3(p.config.w3);
+                setGlowColor(p.config.glow); setFontFamily(p.config.f);
+                setActivePreset(p.id); setSelectedId('text-layer');
             };
 
             const categories = [...new Set(presets.map(p => p.cat))];
@@ -381,148 +613,273 @@
                 <div className="h-screen flex flex-col bg-[#080808]" onMouseMove={handleMouseMove} onMouseUp={handleMouseUp} onTouchMove={handleMouseMove} onTouchEnd={handleMouseUp} onMouseLeave={handleMouseUp}>
                     <header className="px-4 md:px-6 py-3 border-b border-white/5 flex flex-wrap items-center justify-between bg-black/80 backdrop-blur-2xl z-20 flex-shrink-0">
                         <div className="flex items-center gap-2 md:gap-4">
-                            <h1 className="text-base md:text-xl font-black tracking-tighter effect-premium">KIWAMI v8.0 BANNER ED.</h1>
-                            <span className="text-[9px] md:text-sm bg-[#5500aa] text-white px-2 py-0.5 rounded font-black tracking-wider">オリパ・YouTubeサムネ全自動化</span>
+                            <h1 className="text-base md:text-xl font-black tracking-tighter effect-premium">KIWAMI v9.0</h1>
+                            <span className="text-[9px] md:text-xs bg-[#5500aa] text-white px-2 py-0.5 rounded font-black tracking-wider">カード背景透過＆後光合成</span>
                         </div>
                         <div className="flex gap-2">
-                            <label className="file-upload-btn">
-                                ＋ 背景画像
-                                <input type="file" accept="image/*" onChange={bgUpload} ref={fileInputBg} />
-                            </label>
-                            <label className="file-upload-btn">
-                                🃏 カード等追加
-                                <input type="file" accept="image/*" multiple onChange={itemUpload} ref={fileInputItem} />
-                            </label>
-                            <button onClick={exportImage} className="premium-btn px-4 md:px-6 py-1.5 md:py-2 rounded text-xs md:text-sm uppercase tracking-widest ml-2">
-                                バナーPNG出力
-                            </button>
+                            <label className="file-upload-btn">＋ 背景画像<input type="file" accept="image/*" onChange={bgUpload} /></label>
+                            <label className="file-upload-btn">🃏 画像を追加<input type="file" accept="image/*" multiple onChange={itemUpload} /></label>
+                            <button onClick={copyImageToClipboard} className="bg-gradient-to-r from-blue-600 to-blue-800 text-white shadow-[0_4px_0_#003366] hover:shadow-[0_2px_0_#003366] px-4 md:px-6 py-1.5 md:py-2 rounded text-xs md:text-sm tracking-widest ml-2 transition-all font-bold">📋 PNGコピー</button>
+                            <button onClick={exportImage} className="premium-btn px-4 md:px-6 py-1.5 md:py-2 rounded text-xs md:text-sm tracking-widest ml-2">PNG出力</button>
                         </div>
                     </header>
 
                     <div className="flex-1 flex flex-col md:flex-row overflow-hidden">
+                        <div ref={workspaceRef} className="md:flex-1 workspace-area flex items-center justify-center relative border-b md:border-b-0 md:border-r border-white/10 z-10 flex-shrink-0 min-h-[40vh] md:min-h-0 overflow-hidden">
+                            <div ref={canvasRef} className="canvas-bg" style={{ transform: `scale(${scale * manualZoom})` }}>
+                                {bgImage && <img src={bgImage} alt="background" style={{ width: '100%', height: '100%', objectFit: 'cover', position: 'absolute' }} />}
 
-                        {/* プレビュー/編集 キャンバスエリア */}
-                        <div ref={workspaceRef} className="md:flex-1 workspace-area flex items-center justify-center relative border-b md:border-b-0 md:border-r border-white/10 z-10 flex-shrink-0 min-h-[40vh] md:min-h-0 bg-[#000] overflow-hidden">
+                                {elements.map(el => {
+                                    const effectFilter = getEffectFilter(el.effectClass, el.effectSize || 15);
 
-                            <div className="absolute top-2 left-2 text-[10px] text-white/40 z-20">1280x720 Canvas (プレビューは自動縮小されます。文字や画像をドラッグで移動可能)</div>
+                                    if (el.isPSA) {
+                                        return (
+                                            <div
+                                                id={`node-${el.id}`}
+                                                key={el.id}
+                                                className={`draggable ${selectedId === el.id ? 'selected-item' : ''}`}
+                                                style={{ left: el.x, top: el.y, width: el.width + 40, height: el.height + 120, zIndex: el.zIndex, filter: effectFilter }}
+                                                onMouseDown={(e) => handleMouseDown(e, el.id)}
+                                                onTouchStart={(e) => handleMouseDown(e, el.id)}
+                                            >
+                                                {/* PSA Case Body */}
+                                                <div className="absolute inset-0 bg-white/20 backdrop-blur-sm border-2 border-white/40 rounded-lg shadow-[inset_0_0_20px_rgba(255,255,255,0.5)] flex flex-col items-center p-3 pointer-events-none">
+                                                    {/* Red Label */}
+                                                    <div className="w-full h-[60px] bg-gradient-to-b from-[#cc0000] to-[#880000] border border-white/50 rounded flex items-center justify-between px-3 box-border mb-3 shadow-md">
+                                                        <div className="text-white">
+                                                            <div className="text-[10px] font-bold">FAKES MINT</div>
+                                                            <div className="text-[14px] font-black italic">KIWAMI</div>
+                                                        </div>
+                                                        <div className="bg-white text-black font-black text-2xl px-2 py-1 rounded shadow-inner">
+                                                            10
+                                                        </div>
+                                                    </div>
+                                                    {/* Card Image inside inner groove */}
+                                                    <div className="relative w-full flex-1 border border-white/30 rounded shadow-[inset_0_0_10px_rgba(0,0,0,0.5)] p-1">
+                                                        <img src={el.src} alt="item" className="w-full h-full object-contain" draggable="false" />
+                                                    </div>
+                                                </div>
+                                            </div>
+                                        );
+                                    }
 
-                            <div ref={canvasRef} className="canvas-bg" style={{ transform: `scale(${scale})` }}>
-                                {/* 背景 */}
-                                {bgImage && <img src={bgImage} alt="background" style={{ width: '100%', height: '100%', objectFit: 'cover', position: 'absolute', top: 0, left: 0 }} />}
+                                    return (
+                                        <img
+                                            id={`node-${el.id}`}
+                                            key={el.id} src={el.src} alt="item"
+                                            className={`draggable ${selectedId === el.id ? 'selected-item' : ''}`}
+                                            style={{ left: el.x, top: el.y, width: el.width, height: el.height, zIndex: el.zIndex, filter: effectFilter }}
+                                            onMouseDown={(e) => handleMouseDown(e, el.id)}
+                                            onTouchStart={(e) => handleMouseDown(e, el.id)}
+                                            draggable="false"
+                                        />
+                                    );
+                                })}
 
-                                {/* 追加画像レイヤー */}
-                                {elements.map(el => (
-                                    <img
-                                        key={el.id} src={el.src} alt="item"
-                                        className={`draggable ${selectedId === el.id ? 'selected-item' : ''}`}
-                                        style={{ left: el.x, top: el.y, width: el.width, height: el.height, zIndex: el.zIndex }}
-                                        onMouseDown={(e) => handleMouseDown(e, el.id)}
-                                        onTouchStart={(e) => handleMouseDown(e, el.id)}
-                                    />
-                                ))}
-
-                                {/* メインテキストレイヤー (常に最前面になるようzIndex高め) */}
                                 <div
                                     className={`draggable ${selectedId === 'text-layer' ? 'selected-item' : ''}`}
-                                    style={{ left: textPos.x, top: textPos.y, zIndex: 1000, transform: 'translate(-50%, -50%)' }} // textAnchor="middle"をシミュレート
+                                    style={{ left: textPos.x, top: textPos.y, zIndex: 10000, transform: 'translate(-50%, -50%)' }}
                                     onMouseDown={(e) => handleMouseDown(e, 'text-layer')}
                                     onTouchStart={(e) => handleMouseDown(e, 'text-layer')}
                                 >
-                                    <KiwamiEngine
-                                        text={text} fontSize={fontSize} fontFamily={fontFamily}
-                                        c1={c1} c2={c2} c3={c3} w1={w1} w2={w2} w3={w3} inner={innerColor} glow={glowColor} glowInt={glowIntensity}
-                                    />
+                                    <KiwamiEngine text={text} fontSize={fontSize} fontFamily={fontFamily} c1={c1} c2={c2} c3={c3} w1={w1} w2={w2} w3={w3} inner={innerColor} glow={glowColor} glowInt={glowIntensity} />
                                 </div>
                             </div>
                         </div>
 
-                        {/* 操作パネル */}
-                        <div className="w-full md:w-[400px] bg-[#0c0c0c] scroller overflow-y-auto p-4 md:p-6 space-y-6 flex-1 md:flex-none">
-
-                            {/* 選択要素のコントロール */}
+                        <div className="w-full md:w-[450px] bg-[#0c0c0c] scroller overflow-y-auto p-4 md:p-6 space-y-6 flex-1 md:flex-none">
+                            {/* 選択画像のエディタパネル */}
                             {selectedId !== 'text-layer' && selectedId !== '' && (
-                                <section className="p-3 bg-white/5 border border-white/20 rounded-lg">
-                                    <div className="flex justify-between items-center mb-2">
-                                        <label className="text-xs font-bold text-white">画像操作設定</label>
-                                        <button onClick={() => deleteElement(selectedId)} className="text-[10px] bg-red-900/50 text-red-300 px-2 py-1 rounded hover:bg-red-900 border border-red-500">削除</button>
+                                <section className="p-4 bg-gradient-to-br from-white/10 to-transparent border border-white/30 rounded-xl space-y-4">
+                                    <div className="flex justify-between items-center text-white font-bold border-b border-white/10 pb-2 mb-2">
+                                        <span>🃏 画像の編集機能 (v9.8)</span>
+                                        <div className="flex gap-2">
+                                            <button onClick={() => exportAllItems()} className="text-[10px] bg-indigo-600 px-2 py-1 rounded tracking-wider">📦 一括保存</button>
+                                            <button onClick={() => exportSingleItem(selectedId)} className="text-[10px] bg-blue-600 px-2 py-1 rounded tracking-wider">⬇️ 個別保存</button>
+                                            <button onClick={() => deleteElement(selectedId)} className="text-[10px] bg-red-600 px-2 py-1 rounded">削除 x</button>
+                                        </div>
                                     </div>
-                                    <div className="flex gap-2">
-                                        <button onClick={() => handleItemSizeChange(selectedId, 0.9)} className="flex-1 bg-black border border-white/20 rounded p-1 text-xs">縮小 -</button>
-                                        <button onClick={() => handleItemSizeChange(selectedId, 1.1)} className="flex-1 bg-black border border-white/20 rounded p-1 text-xs">拡大 +</button>
-                                        <button onClick={() => bringForward(selectedId)} className="flex-1 bg-black border border-white/20 rounded p-1 text-xs">手前へ移動</button>
+
+                                    <div className="flex items-center gap-2 bg-[#111] p-2 rounded border border-white/10 mb-2">
+                                        <input type="checkbox" id="applyToAll" checked={applyToAll} onChange={e => setApplyToAll(e.target.checked)} className="accent-[#d4af37]" />
+                                        <label htmlFor="applyToAll" className="text-[10px] text-white cursor-pointer select-none">全てのカード画像に同じ設定を適用する</label>
+                                    </div>
+
+                                    <div className="mb-4">
+                                        <button onClick={() => togglePSA(selectedId)} className={`w-full py-2 rounded text-xs font-bold border ${elements.find(e => e.id === selectedId)?.isPSA ? 'bg-gradient-to-r from-red-600 to-red-800 text-white border-red-500 shadow-[0_0_15px_rgba(255,0,0,0.5)]' : 'bg-[#111] text-gray-400 border-gray-600'}`}>
+                                            {elements.find(e => e.id === selectedId)?.isPSA ? '🛡️ PSA鑑定ケースを外す' : '🛡️ PSA鑑定ケースに入れる'}
+                                        </button>
+                                    </div>
+
+                                    <div>
+                                        <label className="text-[10px] text-gray-400 mb-1 block tracking-wider">✂️ 背景自動透過 (類似色削除)</label>
+                                        <div className="flex gap-2">
+                                            <button onClick={() => removeBackground(selectedId, 'black', 60)} className="flex-1 bg-black border border-gray-600 rounded p-2 text-xs hover:border-white transition-all text-white">黒を透過</button>
+                                            <button onClick={() => removeBackground(selectedId, 'white', 60)} className="flex-1 bg-white border border-gray-300 rounded p-2 text-xs hover:border-blue-500 transition-all text-black">白を透過</button>
+                                            <button onClick={() => resetImage(selectedId)} className="bg-gray-800 border border-gray-600 rounded p-2 text-xs text-gray-300">元に戻す</button>
+                                        </div>
+                                        {isProcessingImg && <p className="text-[9px] text-yellow-400 mt-1">処理中...</p>}
+                                    </div>
+
+                                    <div>
+                                        <div className="flex justify-between items-center mb-1">
+                                            <label className="text-[10px] text-gray-400 tracking-wider">✨ オリパカードエフェクト</label>
+                                            <div className="flex items-center gap-2">
+                                                <label className="text-[9px] text-[#fcf6ba] w-12">太さ: {elements.find(e => e.id === selectedId)?.effectSize || 15}px</label>
+                                                <input type="range" min="1" max="40" value={elements.find(e => e.id === selectedId)?.effectSize || 15} onChange={e => changeEffectSize(selectedId, Number(e.target.value))} className="w-24 h-1 bg-gray-600 rounded-lg appearance-none cursor-pointer" />
+                                            </div>
+                                        </div>
+                                        <div className="grid grid-cols-2 md:grid-cols-4 gap-2">
+                                            <button onClick={() => changeEffect(selectedId, 'effect-none')} className="bg-[#111] border border-white/10 rounded py-1.5 text-[10px]">なし</button>
+                                            <button onClick={() => changeEffect(selectedId, 'effect-stroke-white')} className="bg-[#111] border border-white/40 rounded py-1.5 text-[10px] font-bold">枠線 (白)</button>
+                                            <button onClick={() => changeEffect(selectedId, 'effect-stroke-black')} className="bg-[#111] border border-black rounded py-1.5 text-[10px] font-bold text-gray-300">枠線 (黒)</button>
+                                            <button onClick={() => changeEffect(selectedId, 'effect-stroke-gold')} className="bg-gradient-to-b from-[#d4af37] to-[#aa771c] border border-[#fcf6ba] text-black rounded py-1.5 text-[10px] font-bold">枠線 (金)</button>
+
+                                            <button onClick={() => changeEffect(selectedId, 'effect-glow-gold')} className="bg-gradient-to-r from-[#aa771c] to-[#fcf6ba] text-black font-bold rounded py-1.5 text-[10px] border border-[#d4af37]">爆発光 (金)</button>
+                                            <button onClick={() => changeEffect(selectedId, 'effect-glow-white')} className="bg-gradient-to-r from-[#cccccc] to-[#ffffff] text-black font-bold rounded py-1.5 text-[10px] border border-[#ffffff]">爆発光 (白)</button>
+                                            <button onClick={() => changeEffect(selectedId, 'effect-glow-purple')} className="bg-gradient-to-r from-[#4400aa] to-[#ff00ff] text-white font-bold rounded py-1.5 text-[10px] border border-[#e879f9]">狂オーラ (紫)</button>
+                                            <button onClick={() => changeEffect(selectedId, 'effect-glow-red')} className="bg-gradient-to-r from-[#aa0000] to-[#ff0000] text-white font-bold rounded py-1.5 text-[10px] border border-[#ffaaaa]">熱オーラ (赤)</button>
+                                            <button onClick={() => changeEffect(selectedId, 'effect-glow-blue')} className="bg-gradient-to-r from-[#0000aa] to-[#00aaff] text-white font-bold rounded py-1.5 text-[10px] border border-[#aaffff]">冷オーラ (青)</button>
+                                        </div>
+                                    </div>
+
+                                    <div className="flex gap-2 pt-2 border-t border-white/10">
+                                        <button onClick={() => handleItemSizeChange(selectedId, 0.9)} className="flex-1 bg-white/5 rounded p-1.5 text-[10px]">縮小 -</button>
+                                        <button onClick={() => handleItemSizeChange(selectedId, 1.1)} className="flex-1 bg-white/5 rounded p-1.5 text-[10px]">拡大 +</button>
+                                        <button onClick={() => bringForward(selectedId)} className="flex-1 bg-yellow-900/40 text-yellow-500 border border-yellow-700/50 rounded p-1.5 text-[10px]">最前面へ</button>
                                     </div>
                                 </section>
                             )}
 
                             <section className={`transition-opacity ${selectedId !== 'text-layer' && selectedId !== '' ? 'opacity-30 pointer-events-none' : 'opacity-100'}`}>
-                                <section className="bg-black/40 border border-[#d4af37]/30 rounded-xl p-3 shadow-[0_0_15px_rgba(212,175,55,0.05)]">
-                                    <label className="control-label text-[#fcf6ba] mb-1">🔥 ド派手・完全テンプレート</label>
-                                    {categories.map(cat => (
-                                        <div key={cat}>
-                                            <div className="cat-label">{cat}</div>
-                                            <div className="grid grid-cols-2 gap-2">
-                                                {presets.filter(p => p.cat === cat).map(p => (
-                                                    <button key={p.id} onClick={() => applyPreset(p)} className={`preset-badge ${activePreset === p.id ? 'active' : ''}`}>
-                                                        <span className="preset-title">{p.id}</span>
-                                                        <span className="preset-name">{p.sub}</span>
-                                                    </button>
-                                                ))}
-                                            </div>
-                                        </div>
-                                    ))}
+                                <section className="mb-4 bg-black/40 border border-white/10 rounded-xl p-3">
+                                    <div className="flex justify-between items-center mb-1">
+                                        <label className="text-[10px] text-[#fcf6ba]">🔍 プレビュー表示倍率: {Math.round(manualZoom * 100)}%</label>
+                                        <button onClick={() => setManualZoom(1)} className="text-[9px] bg-white/10 px-2 py-0.5 rounded text-white">リセット</button>
+                                    </div>
+                                    <input type="range" min="0.2" max="3" step="0.1" value={manualZoom} onChange={e => setManualZoom(Number(e.target.value))} className="w-full" />
                                 </section>
+                                {/* 💡 アコーディオン1: テンプレート */}
+                                <section className="bg-black/40 border border-[#d4af37]/30 rounded-xl shadow-[0_0_15px_rgba(212,175,55,0.05)] overflow-hidden">
+                                    <button
+                                        onClick={() => togglePanel('template')}
+                                        className="w-full flex justify-between items-center p-3 bg-gradient-to-r from-white/10 to-transparent hover:bg-white/20 transition-colors"
+                                    >
+                                        <span className="control-label text-[#fcf6ba] mb-0">🔥 1. テンプレートから選ぶ</span>
+                                        <span className="text-white text-xs">{openPanels.template ? '▲ 閉じる' : '▼ 開く'}</span>
+                                    </button>
 
-                                <section className="space-y-4 pt-4 border-t border-white/5 mt-6">
-                                    <div className="space-y-1">
-                                        <label className="control-label">入力テキスト</label>
-                                        <input type="text" value={text} onChange={(e) => { setText(e.target.value); setActivePreset(''); }} className="w-full bg-white/5 border border-white/10 rounded p-3 text-xl font-black outline-none focus:border-[#d4af37]" />
-                                    </div>
-                                    <div className="space-y-1">
-                                        <label className="control-label flex justify-between">
-                                            <span>フォント / サイズ {fontSize}px</span>
-                                        </label>
-                                        <div className="flex gap-2">
-                                            <select value={fontFamily} onChange={(e) => setFontFamily(e.target.value)} className="flex-1 bg-black border border-white/10 rounded p-2 text-sm outline-none cursor-pointer">
-                                                {fonts.map(f => <option key={f.name} value={f.name}>{f.label}</option>)}
-                                            </select>
-                                            <button onClick={() => setFontSize(fontSize - 10)} className="bg-white/10 px-3 rounded font-bold">-</button>
-                                            <button onClick={() => setFontSize(fontSize + 10)} className="bg-white/10 px-3 rounded font-bold">+</button>
-                                        </div>
-                                    </div>
-                                    <div className="pt-2">
-                                        <label className="control-label">演出テクスチャ（文字内部）</label>
-                                        <div className="grid grid-cols-4 gap-1">
-                                            {['gold', 'silver', 'flame', 'rainbow', 'zebra', 'diamond', 'leopard', 'neon'].map(id => (
-                                                <button key={id} onClick={() => setInnerColor(id)} className={`py-1 rounded text-[9px] font-black border transition-all ${innerColor === id ? 'bg-[#d4af37] border-[#d4af37] text-black' : 'bg-transparent border-white/10 opacity-50 hover:opacity-100 uppercase'}`}>
-                                                    {id}
-                                                </button>
+                                    {openPanels.template && (
+                                        <div className="p-3 pt-0 border-t border-white/10">
+                                            {categories.map(cat => (
+                                                <div key={cat} className="mb-2">
+                                                    <div className="cat-label">{cat}</div>
+                                                    <div className="grid grid-cols-2 gap-2">
+                                                        {presets.filter(p => p.cat === cat).map(p => (
+                                                            <button key={p.id} onClick={() => applyPreset(p)} className={`preset-badge ${activePreset === p.id ? 'active' : ''}`}>
+                                                                <span className="preset-title">{p.id}</span>
+                                                                <span className="preset-name">{p.sub}</span>
+                                                            </button>
+                                                        ))}
+                                                    </div>
+                                                </div>
                                             ))}
                                         </div>
-                                    </div>
+                                    )}
                                 </section>
 
-                                <section className="space-y-5 pt-6 border-t border-white/5 pb-10 mt-6">
-                                    <h3 className="text-[11px] font-black text-[#d4af37] tracking-widest flex items-center gap-2">
-                                        <span className="w-1.5 h-1.5 bg-[#d4af37] rounded-full animate-pulse" />縁取りレイヤー微調整
-                                    </h3>
-                                    <div className="space-y-4">
-                                        <div className="space-y-1">
-                                            <div className="flex justify-between items-end"><label className="control-label mb-0 text-[9px]">1. 極細内枠</label><input type="color" value={c1} onChange={(e) => setC1(e.target.value)} className="w-8 h-6 bg-transparent cursor-pointer border-0 p-0" /></div>
-                                            <input type="range" min="0" max="0.15" step="0.01" value={w1} onChange={(e) => setW1(parseFloat(e.target.value))} className="w-full" />
-                                        </div>
-                                        <div className="space-y-1">
-                                            <div className="flex justify-between items-end"><label className="control-label mb-0 text-[9px]">2. 重厚中間枠</label><input type="color" value={c2} onChange={(e) => setC2(e.target.value)} className="w-8 h-6 bg-transparent cursor-pointer border-0 p-0" /></div>
-                                            <input type="range" min="0.05" max="0.30" step="0.01" value={w2} onChange={(e) => setW2(parseFloat(e.target.value))} className="w-full" />
-                                        </div>
-                                        <div className="space-y-1">
-                                            <div className="flex justify-between items-end"><label className="control-label mb-0 text-[9px]">3. 豪華外装枠</label><input type="color" value={c3} onChange={(e) => setC3(e.target.value)} className="w-8 h-6 bg-transparent cursor-pointer border-0 p-0" /></div>
-                                            <input type="range" min="0.10" max="0.65" step="0.01" value={w3} onChange={(e) => setW3(parseFloat(e.target.value))} className="w-full" />
-                                        </div>
-                                        <div className="space-y-1">
-                                            <div className="flex justify-between items-end"><label className="control-label mb-0 text-[9px]">4. 背後発光</label><input type="color" value={glowColor} onChange={(e) => setGlowColor(e.target.value)} className="w-8 h-6 bg-transparent cursor-pointer border-0 p-0" /></div>
-                                            <input type="range" min="0" max="30" step="1" value={glowIntensity} onChange={(e) => setGlowIntensity(parseInt(e.target.value))} className="w-full" />
-                                        </div>
+                                <section className="space-y-4 pt-4 mt-4">
+                                    <div className="space-y-1">
+                                        <label className="control-label">入力テキスト <span className="text-[9px] text-gray-400 font-normal ml-2">※改行対応。一部だけ色を変える場合は &lt;t=gold&gt;文字&lt;/t&gt; と入力</span></label>
+                                        <textarea value={text} onChange={(e) => { setText(e.target.value); setActivePreset(''); }} className="w-full bg-white/5 border border-white/10 rounded p-3 text-xl font-black outline-none focus:border-[#d4af37] min-h-[100px] resize-y" placeholder="テキストを入力してください" />
                                     </div>
+
+                                    {/* 💡 アコーディオン2: マニュアル設定 */}
+                                    <section className="bg-black/40 border border-white/20 rounded-xl overflow-hidden mt-4">
+                                        <button
+                                            onClick={() => togglePanel('manual')}
+                                            className="w-full flex justify-between items-center p-3 bg-white/5 hover:bg-white/10 transition-colors"
+                                        >
+                                            <span className="control-label text-gray-300 mb-0">🛠️ 2. 詳細マニュアル設定 (文字装飾)</span>
+                                            <span className="text-gray-400 text-xs">{openPanels.manual ? '▲ 閉じる' : '▼ 開く'}</span>
+                                        </button>
+
+                                        {openPanels.manual && (
+                                            <div className="p-3 pt-3 space-y-4 border-t border-white/10 bg-black/20">
+                                                <div className="grid grid-cols-2 gap-3">
+                                                    <div className="space-y-1">
+                                                        <label className="text-[10px] text-gray-400">文字サイズ: {fontSize}px</label>
+                                                        <input type="range" min="10" max="300" value={fontSize} onChange={e => setFontSize(Number(e.target.value))} className="w-full" />
+                                                    </div>
+                                                    <div className="space-y-1">
+                                                        <label className="text-[10px] text-gray-400">フォント</label>
+                                                        <select value={fontFamily} onChange={e => setFontFamily(e.target.value)} className="w-full bg-[#111] border border-white/20 rounded p-1 text-[11px]">
+                                                            <option value="Noto Sans JP">Noto Sans (ゴシック)</option>
+                                                            <option value="Kaisei Tokumin">解星 特民 (明朝)</option>
+                                                            <option value="Dela Gothic One">Dela Gothic (極太)</option>
+                                                            <option value="Potta One">Potta One (ポップ)</option>
+                                                            <option value="Reggae One">Reggae One (トゲ)</option>
+                                                            <option value="RocknRoll One">RocknRoll One</option>
+                                                            <option value="Rampart One">Rampart One (ブロック)</option>
+                                                            <option value="Stick">Stick (直線)</option>
+                                                            <option value="Zen Kaku Gothic New">Zen Kaku (スマート)</option>
+                                                            <option value="Yuji Syuku">Yuji Syuku (筆文字)</option>
+                                                        </select>
+                                                    </div>
+                                                </div>
+
+                                                <div className="grid grid-cols-2 gap-3">
+                                                    <div className="space-y-1">
+                                                        <label className="text-[10px] text-gray-400">内部テクスチャ</label>
+                                                        <select value={innerColor} onChange={e => setInnerColor(e.target.value)} className="w-full bg-[#111] border border-white/20 rounded p-1 text-[11px]">
+                                                            <option value="gold">王道ゴールド</option>
+                                                            <option value="silver">必殺シルバー</option>
+                                                            <option value="diamond">ダイヤ</option>
+                                                            <option value="leopard">ヒョウ柄</option>
+                                                            <option value="zebra">ゼブラ柄</option>
+                                                            <option value="flame">赤炎</option>
+                                                            <option value="ice">氷結</option>
+                                                            <option value="lightning">紫電(雷)</option>
+                                                            <option value="illus-fire">🔥 炎 (イラスト)</option>
+                                                            <option value="illus-ice">❄️ 氷 (イラスト)</option>
+                                                            <option value="illus-lightning">⚡ 雷 (イラスト)</option>
+                                                            <option value="rainbow">虹色発光</option>
+                                                            <option value="neon">異常ネオン</option>
+                                                        </select>
+                                                    </div>
+                                                    <div className="space-y-1">
+                                                        <label className="text-[10px] text-gray-400">発光(Glow)カラー</label>
+                                                        <input type="color" value={glowColor} onChange={e => setGlowColor(e.target.value)} className="w-full h-8 bg-black/50 border border-white/20 rounded" />
+                                                    </div>
+                                                </div>
+
+                                                <div className="space-y-3 pt-3 border-t border-white/5">
+                                                    <label className="text-[11px] text-[#fcf6ba] font-bold">縁取り幅変更（細→太）</label>
+                                                    <div className="flex items-center gap-3 bg-black/40 p-2 rounded border border-white/5">
+                                                        <input type="color" value={c1} onChange={e => setC1(e.target.value)} className="w-8 h-8 p-0 border-0 rounded cursor-pointer" />
+                                                        <div className="flex-1 flex flex-col gap-1">
+                                                            <span className="text-[10px] text-gray-400">フチ1 (最内周)</span>
+                                                            <input type="range" min="0" max="0.1" step="0.01" value={w1} onChange={e => setW1(Number(e.target.value))} className="w-full" />
+                                                        </div>
+                                                    </div>
+                                                    <div className="flex items-center gap-3 bg-black/40 p-2 rounded border border-white/5">
+                                                        <input type="color" value={c2} onChange={e => setC2(e.target.value)} className="w-8 h-8 p-0 border-0 rounded cursor-pointer" />
+                                                        <div className="flex-1 flex flex-col gap-1">
+                                                            <span className="text-[10px] text-gray-400">フチ2 (中間層)</span>
+                                                            <input type="range" min="0" max="0.3" step="0.01" value={w2} onChange={e => setW2(Number(e.target.value))} className="w-full" />
+                                                        </div>
+                                                    </div>
+                                                    <div className="flex items-center gap-3 bg-black/40 p-2 rounded border border-white/5">
+                                                        <input type="color" value={c3} onChange={e => setC3(e.target.value)} className="w-8 h-8 p-0 border-0 rounded cursor-pointer" />
+                                                        <div className="flex-1 flex flex-col gap-1">
+                                                            <span className="text-[10px] text-gray-400">最深枠 (最外周)</span>
+                                                            <input type="range" min="0" max="0.6" step="0.01" value={w3} onChange={e => setW3(Number(e.target.value))} className="w-full" />
+                                                        </div>
+                                                    </div>
+                                                </div>
+                                            </div>
+                                        )}
+                                    </section>
                                 </section>
                             </section>
                         </div>
@@ -532,55 +889,127 @@
         };
 
         const KiwamiEngine = ({ text, fontSize, fontFamily, c1, c2, c3, w1, w2, w3, inner, glow, glowInt }) => {
-            const getFill = () => {
-                switch (inner) {
-                    case 'gold': return 'url(#kiwami-gold)'; case 'silver': return 'url(#kiwami-silver)';
-                    case 'flame': return 'url(#kiwami-flame)'; case 'rainbow': return 'url(#kiwami-rainbow)';
-                    case 'zebra': return 'url(#kiwami-zebra)'; case 'diamond': return 'url(#kiwami-diamond)';
-                    case 'neon': return 'url(#kiwami-neon)'; case 'leopard': return 'url(#kiwami-leopard)';
-                    default: return 'url(#kiwami-gold)';
+            const getFill = (textureName) => {
+                const target = textureName || inner;
+                switch (target) {
+                    case 'diamond': return 'url(#kiwami-diamond)'; case 'flame': return 'url(#kiwami-flame)';
+                    case 'neon': return 'url(#kiwami-neon)'; case 'silver': return 'url(#kiwami-silver)';
+                    case 'rainbow': return 'url(#kiwami-rainbow)'; case 'ice': return 'url(#kiwami-ice)';
+                    case 'lightning': return 'url(#kiwami-lightning)';
+                    case 'illus-fire': return 'url(#kiwami-illus-fire)';
+                    case 'illus-ice': return 'url(#kiwami-illus-ice)';
+                    case 'illus-lightning': return 'url(#kiwami-illus-lightning)';
+                    case 'gold': return 'url(#kiwami-gold)';
+                    default:
+                        if (target && target.startsWith('#')) return target; // 16進数カラーコード対応
+                        return 'url(#kiwami-gold)';
                 }
             };
 
-            const viewWidth = text.length * fontSize * 1.6;
-            const viewHeight = fontSize * 3.0;
+            // -- リッチテキストパーサー (改行 & 部分色変更) --
+            // 例: "パチンコ\n<t=flame>激熱</t>だ！"
+            const lines = text.split('\n');
+            const maxLineLen = Math.max(...lines.map(l => l.replace(/<t=[^>]+>|<\/t>/g, '').length));
+
+            const viewWidth = Math.max(800, maxLineLen * fontSize * 1.6);
+            const viewHeight = Math.max(400, lines.length * fontSize * 1.8 + fontSize * 2.0);
+
+            // 1行をパースして <tspan> の配列にする関数
+            const renderLine = (lineStr, yOffset, baseFill, forLayer) => {
+                const regex = /<t=([^>]+)>(.*?)<\/t>/g;
+                let parts = [];
+                let lastIndex = 0;
+                let match;
+
+                while ((match = regex.exec(lineStr)) !== null) {
+                    // タグの前の文字
+                    if (match.index > lastIndex) {
+                        parts.push({ text: lineStr.substring(lastIndex, match.index), fill: baseFill });
+                    }
+                    // タグに囲まれた文字
+                    let specialFill = baseFill;
+                    if (forLayer === 'inner') {
+                        specialFill = getFill(match[1]); // <t=flame> なら url(#kiwami-flame)
+                    }
+                    parts.push({ text: match[2], fill: specialFill });
+                    lastIndex = regex.lastIndex;
+                }
+                // 残りの文字
+                if (lastIndex < lineStr.length) {
+                    parts.push({ text: lineStr.substring(lastIndex), fill: baseFill });
+                }
+
+                // tspanとして返す
+                return (
+                    <tspan x="50%" dy={yOffset === 0 ? "0" : "1.2em"} key={yOffset}>
+                        {parts.map((p, i) => (
+                            <tspan key={i} fill={p.fill}>{p.text}</tspan>
+                        ))}
+                    </tspan>
+                );
+            };
+
+            const renderLayer = (strokeColor, strokeWidth, filter, layerType) => {
+                return (
+                    <text x="50%" y="50%" dominantBaseline="central" textAnchor="middle"
+                        fontSize={fontSize} stroke={strokeColor} strokeWidth={strokeWidth}
+                        strokeLinejoin="round" fill={strokeColor} filter={filter}
+                        style={{ fontFamily: fontFamily, fontWeight: '900', transform: `translateY(-${(lines.length - 1) * 0.6}em)` }}>
+                        {lines.map((line, i) => renderLine(line, i, layerType === 'inner' ? getFill() : strokeColor, layerType))}
+                    </text>
+                );
+            };
 
             return (
                 <svg width={viewWidth} height={viewHeight} viewBox={`0 0 ${viewWidth} ${viewHeight}`} style={{ overflow: 'visible', pointerEvents: 'none' }} xmlns="http://www.w3.org/2000/svg">
                     <defs>
-                        <linearGradient id="kiwami-gold" x1="0%" y1="0%" x2="0%" y2="100%">
-                            <stop offset="0%" stopColor="#fcf6ba" /><stop offset="25%" stopColor="#bf953f" />
-                            <stop offset="50%" stopColor="#fef08a" /><stop offset="75%" stopColor="#bf953f" />
-                            <stop offset="100%" stopColor="#714e06" />
-                        </linearGradient>
-                        <linearGradient id="kiwami-silver" x1="0%" y1="0%" x2="0%" y2="100%">
-                            <stop offset="0%" stopColor="#fff" /><stop offset="40%" stopColor="#999" /><stop offset="100%" stopColor="#444" />
-                        </linearGradient>
-                        <linearGradient id="kiwami-flame" x1="0%" y1="0%" x2="0%" y2="100%">
-                            <stop offset="0%" stopColor="#ff0" /><stop offset="40%" stopColor="#f40" /><stop offset="100%" stopColor="#800" />
-                        </linearGradient>
-                        <linearGradient id="kiwami-rainbow" x1="0%" y1="50%" x2="100%" y2="50%">
-                            <stop offset="0%" stopColor="red" /><stop offset="16%" stopColor="yellow" /><stop offset="33%" stopColor="lime" /><stop offset="50%" stopColor="cyan" /><stop offset="66%" stopColor="blue" /><stop offset="83%" stopColor="magenta" /><stop offset="100%" stopColor="red" />
-                        </linearGradient>
+                        <linearGradient id="kiwami-gold" x1="0%" y1="0%" x2="0%" y2="100%"><stop offset="0%" stopColor="#fcf6ba" /><stop offset="50%" stopColor="#fef08a" /><stop offset="100%" stopColor="#aa771c" /></linearGradient>
+                        <linearGradient id="kiwami-silver" x1="0%" y1="0%" x2="0%" y2="100%"><stop offset="0%" stopColor="#fff" /><stop offset="50%" stopColor="#aaa" /><stop offset="100%" stopColor="#333" /></linearGradient>
+                        <linearGradient id="kiwami-flame" x1="0%" y1="0%" x2="0%" y2="100%"><stop offset="0%" stopColor="#ff0" /><stop offset="40%" stopColor="#f40" /><stop offset="100%" stopColor="#800" /></linearGradient>
+                        <linearGradient id="kiwami-ice" x1="0%" y1="0%" x2="100%" y2="100%"><stop offset="0%" stopColor="#e0ffff" /><stop offset="50%" stopColor="#00ffff" /><stop offset="100%" stopColor="#0055ff" /></linearGradient>
+                        <linearGradient id="kiwami-lightning" x1="0%" y1="0%" x2="0%" y2="100%"><stop offset="0%" stopColor="#ffffff" /><stop offset="25%" stopColor="#ffff00" /><stop offset="50%" stopColor="#ffffff" /><stop offset="75%" stopColor="#ffea00" /><stop offset="100%" stopColor="#ffffff" /></linearGradient>
                         <linearGradient id="kiwami-neon" x1="0%" y1="0%" x2="100%" y2="100%"><stop offset="0%" stopColor="#0ff" /><stop offset="100%" stopColor="#f0f" /></linearGradient>
                         <radialGradient id="kiwami-diamond" cx="50%" cy="50%" r="50%"><stop offset="0%" stopColor="#fff" /><stop offset="40%" stopColor="#ccfbff" /><stop offset="100%" stopColor="#30d5c8" /></radialGradient>
-                        <pattern id="kiwami-zebra" patternUnits="userSpaceOnUse" width="40" height="40" patternTransform="rotate(45)"><rect width="40" height="40" fill="white" /><rect width="20" height="40" fill="black" /></pattern>
-                        <pattern id="kiwami-leopard" patternUnits="userSpaceOnUse" width="60" height="60">
-                            <rect width="60" height="60" fill="#f4c542" />
-                            <circle cx="15" cy="15" r="9" fill="#331e0a" /><circle cx="15" cy="15" r="4" fill="#a0522d" />
-                            <circle cx="45" cy="40" r="10" fill="#331e0a" /><circle cx="45" cy="40" r="5" fill="#a0522d" />
-                        </pattern>
-                        <filter id="kiwami-glow" x="-100%" y="-100%" width="300%" height="300%">
-                            <feGaussianBlur stdDeviation={glowInt} result="blur" />
-                            <feColorMatrix in="blur" type="matrix" values={`0 0 0 0 ${parseInt(glow.slice(1, 3), 16) / 255} 0 0 0 0 ${parseInt(glow.slice(3, 5), 16) / 255} 0 0 0 0 ${parseInt(glow.slice(5, 7), 16) / 255} 0 0 0 1.2 0`} />
-                        </filter>
+                        <linearGradient id="kiwami-rainbow" x1="0%" y1="0%" x2="100%" y2="100%"><stop offset="0%" stopColor="#ff0000" /><stop offset="20%" stopColor="#ff7f00" /><stop offset="40%" stopColor="#ffff00" /><stop offset="60%" stopColor="#00ff00" /><stop offset="80%" stopColor="#0000ff" /><stop offset="100%" stopColor="#8b00ff" /></linearGradient>
+
+                        <linearGradient id="kiwami-illus-fire" x1="0%" y1="0%" x2="0%" y2="100%">
+                            <stop offset="0%" stopColor="#ffee00" />
+                            <stop offset="40%" stopColor="#ff8800" />
+                            <stop offset="40.1%" stopColor="#ff3300" />
+                            <stop offset="80%" stopColor="#cc0000" />
+                            <stop offset="80.1%" stopColor="#440000" />
+                            <stop offset="100%" stopColor="#220000" />
+                        </linearGradient>
+                        <linearGradient id="kiwami-illus-ice" x1="0%" y1="0%" x2="0%" y2="100%">
+                            <stop offset="0%" stopColor="#ffffff" />
+                            <stop offset="35%" stopColor="#ccffff" />
+                            <stop offset="35.1%" stopColor="#00ccff" />
+                            <stop offset="70%" stopColor="#0066ff" />
+                            <stop offset="70.1%" stopColor="#002288" />
+                            <stop offset="100%" stopColor="#001144" />
+                        </linearGradient>
+                        <linearGradient id="kiwami-illus-lightning" x1="0%" y1="0%" x2="0%" y2="100%">
+                            <stop offset="0%" stopColor="#ffffff" />
+                            <stop offset="30%" stopColor="#ffee00" />
+                            <stop offset="30.1%" stopColor="#aa00ff" />
+                            <stop offset="65%" stopColor="#6600aa" />
+                            <stop offset="65.1%" stopColor="#220055" />
+                            <stop offset="100%" stopColor="#000000" />
+                        </linearGradient>
+                        <filter id="kiwami-glow"><feGaussianBlur stdDeviation={glowInt} result="blur" /><feColorMatrix in="blur" type="matrix" values={`0 0 0 0 ${parseInt(glow.slice(1, 3), 16) / 255} 0 0 0 0 ${parseInt(glow.slice(3, 5), 16) / 255} 0 0 0 0 ${parseInt(glow.slice(5, 7), 16) / 255} 0 0 0 1.2 0`} /></filter>
                         <filter id="kiwami-shadow"><feDropShadow dx="0" dy={fontSize * 0.08} stdDeviation={fontSize * 0.05} floodOpacity="0.9" /></filter>
                     </defs>
-                    <text x="50%" y="50%" dominantBaseline="central" textAnchor="middle" fontSize={fontSize} fill={glow} filter="url(#kiwami-glow)" style={{ fontFamily: fontFamily, fontWeight: '900' }}>{text}</text>
-                    <text x="50%" y="50%" dominantBaseline="central" textAnchor="middle" fontSize={fontSize} stroke={c3} strokeWidth={fontSize * w3} strokeLinejoin="round" fill={c3} filter="url(#kiwami-shadow)" style={{ fontFamily: fontFamily, fontWeight: '900' }}>{text}</text>
-                    <text x="50%" y="50%" dominantBaseline="central" textAnchor="middle" fontSize={fontSize} stroke={c2} strokeWidth={fontSize * w2} strokeLinejoin="round" fill={c2} style={{ fontFamily: fontFamily, fontWeight: '900' }}>{text}</text>
-                    <text x="50%" y="50%" dominantBaseline="central" textAnchor="middle" fontSize={fontSize} stroke={c1} strokeWidth={fontSize * w1} strokeLinejoin="round" fill={c1} style={{ fontFamily: fontFamily, fontWeight: '900' }}>{text}</text>
-                    <text x="50%" y="50%" dominantBaseline="central" textAnchor="middle" fontSize={fontSize} fill={getFill()} style={{ fontFamily: fontFamily, fontWeight: '900' }}>{text}</text>
+
+                    {/* Glow Layer */}
+                    {renderLayer(glow, 0, "url(#kiwami-glow)", 'glow')}
+                    {/* Stroke 3 + Shadow */}
+                    {renderLayer(c3, fontSize * w3, "url(#kiwami-shadow)", 'stroke')}
+                    {/* Stroke 2 */}
+                    {renderLayer(c2, fontSize * w2, null, 'stroke')}
+                    {/* Stroke 1 */}
+                    {renderLayer(c1, fontSize * w1, null, 'stroke')}
+                    {/* Inner Texture Layer */}
+                    {renderLayer(null, 0, null, 'inner')}
                 </svg>
             );
         };
